@@ -2800,32 +2800,12 @@
 };
 
 /*
- * The pogo-pin keyboard cover. The stock userspace opens this port at a
- * rate that is in no source; the stock kernel left its clock at
- * 14.7456 MHz, 16 x 921600 (display-ref/clk_summary.txt).
+ * The pogo-pin keyboard cover is a tablet accessory the phone does not have.
+ * Its UART would take gpio2 and gpio3, so it stays off until the pins are
+ * confirmed to be free on hummer.
  */
 &uart8 {
-	pinctrl-0 = <&pogo_uart_active>;
-	pinctrl-1 = <&pogo_uart_sleep>;
-	pinctrl-names = "default", "sleep";
-
-	status = "okay";
-
-	mcu {
-		compatible = "oneplus,erhai-pogo-keyboard";
-
-		vcc-supply = <&pogo_vcc>;
-		tx-enable-gpios = <&tlmm 83 GPIO_ACTIVE_HIGH>;
-		detect-gpios = <&tlmm 96 GPIO_ACTIVE_HIGH>;
-
-		max-speed = <921600>;
-
-		oneplus,touchpad-size = <2764 1630>;
-		oneplus,touchpad-resolution = <23 23>;
-
-		pinctrl-0 = <&pogo_kbd_default>;
-		pinctrl-names = "default";
-	};
+	status = "disabled";
 };
 
 &ufs_mem_hc {

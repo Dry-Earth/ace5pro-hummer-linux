@@ -135,11 +135,31 @@ static int aa590_get_modes(struct drm_panel *panel,
 static int aa590_prepare(struct drm_panel *panel)
 {
 	struct aa590 *ctx = to_aa590(panel);
+	struct mipi_dsi_multi_context dsi_ctx = { .dsi = ctx->dsi };
+	struct drm_dsc_picture_parameter_set pps;
+	unsigned long flags = ctx->dsi->mode_flags;
 
 	/*
 	 * The supplies are on since probe: the bootloader powered the panel
 	 * for the splash and this driver keeps it that way across blanks.
+	 *
+	 * The DSI host has already computed the rate control parameters into
+	 * our dsc from the mode (prepare_prev_first), so the PPS packed here
+	 * is the one the host's compressor will produce. Sending it again
+	 * costs one command and keeps the panel and the host in step.
 	 */
+	ctx->dsi->mode_flags |= MIPI_DSI_MODE_LPM;
+	drm_dsc_pps_payload_pack(&pps, &ctx->dsc);
+	mipi_dsi_picture_parameter_set_multi(&dsi_ctx, &pps);
+	mipi_dsi_compression_mode_multi(&dsi_ctx, true);
+	ctx->dsi->mode_flags = flags;
+
+	if (dsi_ctx.accum_err) {
+		dev_err(&ctx->dsi->dev, "failed to set up DSC: %d\n",
+			dsi_ctx.accum_err);
+		return dsi_ctx.accum_err;
+	}
+
 	ctx->prepared = true;
 
 	return 0;
@@ -312,11 +332,14 @@ static int aa590_probe(struct mipi_dsi_device *dsi)
 	/*
 	 * Without MIPI_DSI_MODE_VIDEO the host runs the link in command mode,
 	 * which is the panel's mode; the burst flag only matters in video mode.
+	 * The vendor tree writes both DSC slices of a line in one packet
+	 * (qcom,mdss-dsc-slice-per-pkt = 2), so say so.
 	 */
 	dsi->lanes = 4;
 	dsi->format = MIPI_DSI_FMT_RGB101010;
 	dsi->mode_flags = MIPI_DSI_MODE_VIDEO_BURST | MIPI_DSI_MODE_NO_EOT_PACKET |
-			  MIPI_DSI_CLOCK_NON_CONTINUOUS;
+			  MIPI_DSI_CLOCK_NON_CONTINUOUS |
+			  MIPI_DSI_MODE_DSC_ALL_SLICES_IN_PKT;
 
 	ctx->panel.prepare_prev_first = true;
 
