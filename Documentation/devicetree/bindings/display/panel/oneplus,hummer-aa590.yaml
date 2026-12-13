@@ -1,0 +1,90 @@
+# SPDX-License-Identifier: GPL-2.0-only OR BSD-2-Clause
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/display/panel/oneplus,hummer-aa590.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: BOE AA590 AMOLED panel of the OnePlus Ace 5 Pro
+
+maintainers:
+  - Dry-Earth <276507388+Dry-Earth@users.noreply.github.com>
+
+description: |
+  The 6.83" 1264x2780 AMOLED panel of the OnePlus Ace 5 Pro (hummer), made
+  by BOE and named AA590-P-3-A0020 in the vendor sources. It is driven over
+  one DSI link of four lanes in command mode, with DSC 1.2 at 10 bits per
+  component, and its brightness is set through DCS.
+
+  The panel has no backlight controller: it takes its DRAM rail from a
+  switch on the PM8550VE-F PMIC, and the display driver takes the panel over
+  as the bootloader leaves it, so the reset line is described but not
+  driven.
+
+allOf:
+  - $ref: panel-common.yaml#
+
+properties:
+  compatible:
+    const: oneplus,hummer-aa590
+
+  reg:
+    maxItems: 1
+    description: DSI virtual channel
+
+  vddio-supply:
+    description: 1.8 V logic supply
+
+  vci-supply:
+    description: 3.0 V analog supply
+
+  vddr-supply:
+    description:
+      DRAM supply, switched by the PM8550VE-F PMIC (the vendor tree's
+      panel-gpio1)
+
+  reset-gpios: true
+
+  pinctrl-0: true
+  pinctrl-1: true
+  pinctrl-names:
+    items:
+      - const: default
+      - const: sleep
+
+  port: true
+
+required:
+  - compatible
+  - reg
+  - vddio-supply
+  - vci-supply
+  - port
+
+additionalProperties: false
+
+examples:
+  - |
+    #include <dt-bindings/gpio/gpio.h>
+
+    dsi {
+        #address-cells = <1>;
+        #size-cells = <0>;
+
+        panel@0 {
+            compatible = "oneplus,hummer-aa590";
+            reg = <0>;
+
+            reset-gpios = <&tlmm 98 GPIO_ACTIVE_LOW>;
+
+            vddio-supply = <&vreg_l12b_1p8>;
+            vddr-supply = <&panel_vddr>;
+            vci-supply = <&vreg_l13b_3p0>;
+
+            port {
+                endpoint {
+                    remote-endpoint = <&mdss_dsi0_out>;
+                };
+            };
+        };
+    };
+...
