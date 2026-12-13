@@ -426,6 +426,7 @@ dtb-$(CONFIG_ARCH_QCOM)	+= sm8650-qrd.dtb
 dtb-$(CONFIG_ARCH_QCOM)	+= sm8750-mtp.dtb
 dtb-$(CONFIG_ARCH_QCOM)	+= sm8750-oneplus-erhai.dtb
 dtb-$(CONFIG_ARCH_QCOM)	+= sm8750-oneplus-hummer.dtb
+dtb-$(CONFIG_ARCH_QCOM)	+= sm8750-oneplus-hummer-ref.dtb
 dtb-$(CONFIG_ARCH_QCOM)	+= sm8750-qrd.dtb
 dtb-$(CONFIG_ARCH_QCOM)	+= talos-evk.dtb
 
