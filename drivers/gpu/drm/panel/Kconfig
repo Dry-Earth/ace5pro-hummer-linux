@@ -834,9 +834,9 @@ config DRM_PANEL_ONEPLUS_HUMMER_AA590
 	help
 	  Say Y here if you want to enable support for the BOE AA590
 	  1264x2780 AMOLED panel of the OnePlus Ace 5 Pro (hummer), which
-	  runs in command mode with DSC. The driver takes the panel over
-	  as the bootloader runs it: it keeps the state the splash left
-	  and does not re-initialize the panel.
+	  runs in command mode with DSC. The driver runs the panel's own
+	  reset and vendor initialization sequence, so it does not depend
+	  on the state the bootloader left the panel in.
 
 config DRM_PANEL_ONEPLUS_INFINITI_AA601
 	tristate "OnePlus AA601 P-7-A0020 DSI panel"

@@ -138,13 +138,6 @@
 		/* Bootloader splash, left running by ABL (AA590, one DSI link) */
 		framebuffer: framebuffer@fc800000 {
 			compatible = "simple-framebuffer";
-			/*
-			 * DEBUG: with mdss disabled, this node only enables the
-			 * display clocks and both MDSS power domains with no
-			 * driver to take over, which may be what hangs the boot.
-			 * Keep the whole display subsystem untouched.
-			 */
-			status = "disabled";
 			reg = <0x0 0xfc800000 0x0 (1264 * 2780 * 4)>;
 			width = <1264>;
 			height = <2780>;
@@ -1355,9 +1348,10 @@
 		reg = <0xe>;
 
 		/*
-		 * DEBUG: without the ADSP the typec port that drives this
-		 * switch never appears, and probing it may leave the USB path
-		 * away from the SoC. Keep the bootloader's routing.
+		 * v0 keeps the bootloader's USB routing: without the ADSP the
+		 * typec port that drives this switch never appears, and the
+		 * driver parks it in TYPEC_STATE_SAFE, which disconnects USB.
+		 * Revisit when the ADSP firmware is packaged.
 		 */
 		status = "disabled";
 
@@ -2155,14 +2149,7 @@
 	memory-region = <&cont_splash_mem>;
 	power-domains = <&dispcc MDSS_GDSC>, <&dispcc MDSS_INT2_GDSC>;
 
-	/*
-	 * DEBUG: the first boot of this port got as far as driving the panel
-	 * (a white flash, then garbage, then black) but never brought USB up.
-	 * Keep the display out of the way until USB, the initramfs and the
-	 * boot log can be seen; simpledrm then keeps the bootloader's
-	 * framebuffer for the install screen.
-	 */
-	status = "disabled";
+	status = "okay";
 };
 
 &mdss_mdp {
@@ -2390,8 +2377,7 @@
 };
 
 &spi4 {
-	/* DEBUG: keep the touch out until USB and the boot log are visible. */
-	status = "disabled";
+	status = "okay";
 
 	/*
 	 * Synaptics S3910 (TouchComm) on the same SPI4 the tablet's in-cell
