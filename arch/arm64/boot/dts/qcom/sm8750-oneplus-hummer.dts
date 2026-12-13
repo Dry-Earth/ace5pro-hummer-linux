@@ -2936,3 +2936,8 @@
 &remoteproc_soccp {
 	status = "disabled";
 };
+
+&spi4 {
+	/* SAFE MODE: keep the touchscreen out of the boot too. */
+	status = "disabled";
+};
