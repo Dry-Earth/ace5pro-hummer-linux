@@ -84,6 +84,13 @@ jobs:
           printf '{"release": "%s"}\n' "$(cat $O/include/config/kernel.release)" \
             > "$R/manifest.json"
 
+          # upload-artifact follows the build/source symlinks that
+          # modules_install makes into the object tree, which would put a
+          # copy of the whole build into the artifact. phonewave does not
+          # need them.
+          rm -f "$R"/modules-root/lib/modules/*/build \
+            "$R"/modules-root/lib/modules/*/source
+
           find "$R" -maxdepth 2 -type f | sort | head -20
           du -sh "$R"
 

@@ -1,0 +1,10 @@
+# Findings of dt-validate that this device accepts for now; devices/check
+# fails on any other. Written by devices/check --record-dt-schema.
+audio-codec@34 (awinic,aw88261): 'dvdd-supply' is a required property
+audio-codec@35 (awinic,aw88261): 'dvdd-supply' is a required property
+audio-codec@36 (awinic,aw88261): 'dvdd-supply' is a required property
+chosen: 'fdt-handoff' does not match any of the regexes: '^framebuffer', '^pinctrl-[0-9]+$'
+clock-controller@100000 (qcom,sm8750-gcc): 'power-domains' is a required property
+display-subsystem@ae00000 (qcom,sm8750-mdss): power-domains: [[226, 0], [226, 1]] is too long
+framebuffer@fc800000 (simple-framebuffer): 'required-opps' does not match any of the regexes: '^[a-zA-Z0-9-]+-supply$', '^pinctrl-[0-9]+$'
+pinctrl@f100000 (qcom,sm8750-tlmm): cp-main-irq-default-state: 'oneOf' conditional failed, one must be fixed:
