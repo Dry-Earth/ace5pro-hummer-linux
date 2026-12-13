@@ -23,7 +23,7 @@ upstream yet; this directory is the working port.
 | `device`, `kernel.config` | added |
 | Device tree | added, derived from `sm8750-oneplus-erhai.dts`; identity, handoff project id (24811), framebuffer, panel and touchscreen are hummer's |
 | AA590 panel driver | first version: takes the panel over as the bootloader runs it, no reset, no vendor init sequence; display on/off and brightness |
-| S3910 touchscreen | existing `synaptics_tcm_spi` driver, DTS only |
+| S3910 touchscreen | existing `synaptics_tcm_spi` driver, DTS only; built in, since the first images carry no boot tail |
 | Tablet leftovers in the DTS | pogo keyboard, stylus charger, six AW88261 amplifiers, cameras and the second backlight are still described and will fail to probe; they are pruned as the bring-up reaches them |
 | Fingerprint, audio, cameras, NFC | not started |
 
@@ -32,6 +32,11 @@ The panel driver deliberately never powers the panel down. It can blank it
 initialization sequence translated from
 `dsi-panel-AA590-P-3-A0020-dsc-cmd.dtsi`; until that exists, the panel stays
 powered while suspended.
+
+The first images carry no boot tail: `CONFIG_USB_CONFIGFS`, the WCD939x
+Type-C switch and the touchscreen are built in so that the init_boot install
+screen can answer over USB without modules. Once a tail with the modules is
+built, they can go back to modules.
 
 ## Build
 
@@ -43,9 +48,16 @@ devices/check hummer ../build-hummer
 ```
 
 The `hummer` GitHub Actions workflow (`.github/workflows/hummer.yml`) runs
-exactly this on pushes to the `hummer` branch and uploads the
-`releases/devices-1-hummer` folder that
+exactly this on pushes to the `hummer` branch and uploads
+`release/devices-1-hummer`, the folder that
 `phonewave/devices/hummer/boot/build-boot.sh` consumes.
+
+The kernel Image is the payload of a boot v4 image on this family
+(`BOARD_BOOTIMAGE_PARTITION_SIZE` 100663296, `header_size` 1584, no boot
+signature). An image can be made without any local Android tooling:
+`mkboot.mjs` in the port's notes writes the header, the Image and the zero
+fill, byte-identical to what LineageOS' mkbootimg writes here. It leaves out
+the AVB hash footer, which an unlocked bootloader does not check.
 
 ## Next milestones
 
