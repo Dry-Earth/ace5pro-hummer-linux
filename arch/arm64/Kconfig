@@ -2611,6 +2611,16 @@ config BUILTIN_DTB_NAME
 	  arch/arm64/boot/dts and without the .dtb suffix, for example
 	  "qcom/eliza-motorola-roadstr".
 
+config ARM64_HUMMER_PROGRESS
+	bool "Paint boot progress bands on the hummer splash"
+	help
+	  Bring-up aid for the OnePlus Ace 5 Pro (hummer), whose boot chain has
+	  no serial console. Each initcall level paints one colored band on the
+	  splash buffer the bootloader leaves scanning out, so a boot that stalls
+	  before its console exists still says how far it got: count the bands.
+
+	  If unsure, say N.
+
 config EFI_STUB
 	bool
 
