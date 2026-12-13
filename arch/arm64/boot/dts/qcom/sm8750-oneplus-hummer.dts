@@ -155,11 +155,7 @@
 				 <&dispcc DISP_CC_MDSS_ESC0_CLK>,
 				 <&dispcc DISP_CC_MDSS_BYTE0_CLK>,
 				 <&dispcc DISP_CC_MDSS_BYTE0_INTF_CLK>,
-				 <&dispcc DISP_CC_MDSS_PCLK0_CLK>,
-				 <&dispcc DISP_CC_MDSS_ESC1_CLK>,
-				 <&dispcc DISP_CC_MDSS_BYTE1_CLK>,
-				 <&dispcc DISP_CC_MDSS_BYTE1_INTF_CLK>,
-				 <&dispcc DISP_CC_MDSS_PCLK1_CLK>;
+				 <&dispcc DISP_CC_MDSS_PCLK0_CLK>;
 			power-domains = <&dispcc MDSS_GDSC>,
 					<&dispcc MDSS_INT2_GDSC>;
 			/* The level of the fastest MDP clock of mdp_opp_table */
@@ -404,7 +400,7 @@
 		pinctrl-0 = <&i2s1_default>;
 		pinctrl-names = "default";
 
-		model = "OnePlus-Pad3";
+		model = "OnePlus-Ace5Pro";
 		audio-routing = "IN1_HPHL", "HPHL_OUT",
 				"IN2_HPHR", "HPHR_OUT",
 				"AMIC1", "MIC BIAS1",
@@ -2142,11 +2138,9 @@
 
 &mdss_mdp {
 	/*
-	 * The panel's 144 Hz mode needs the four mixers this display clock
-	 * can drive, which the stock kernel runs as one source pipe per
-	 * mixer. The driver's multi-rect pairing instead shares one pipe
-	 * between a pair of mixers, and the panel garbles at 144 Hz on
-	 * that topology.
+	 * Carried over from the tablet: its 144 Hz mode needs one source
+	 * pipe per mixer. hummer caps at 120 Hz, so this may be unnecessary
+	 * here; keep it until the scanout has been seen on the phone.
 	 */
 	qcom,dpu-disable-multirect;
 };

@@ -30,9 +30,10 @@
 
 #include <video/mipi_display.h>
 
-/* Vendor: qcom,mdss-dsi-bl-max-level and qcom,mdss-brightness-max-level */
+/* Vendor: qcom,mdss-dsi-bl-max-level, oplus,dsi-brightness-default-level */
 #define AA590_BRIGHTNESS_MAX		4094
-#define AA590_BRIGHTNESS_DEFAULT	1433
+#define AA590_BRIGHTNESS_DEFAULT	1638
+#define AA590_BRIGHTNESS_MIN		1
 
 struct aa590 {
 	struct drm_panel panel;
@@ -202,12 +203,24 @@ static int aa590_bl_update_status(struct backlight_device *bl)
 {
 	struct mipi_dsi_device *dsi = bl_get_data(bl);
 	struct aa590 *ctx = mipi_dsi_get_drvdata(dsi);
+	struct mipi_dsi_multi_context dsi_ctx = { .dsi = dsi };
 	u16 brightness = backlight_get_brightness(bl);
 
 	if (!ctx->panel.prepared)
 		return 0;
 
-	return mipi_dsi_dcs_set_display_brightness_large(dsi, brightness);
+	brightness = max_t(u16, brightness, AA590_BRIGHTNESS_MIN);
+
+	/*
+	 * The vendor sets qcom,mdss-dsi-bl-inverted-dbv, which in the
+	 * downstream panel code swaps the two 0x51 bytes: this panel takes
+	 * the level low byte first, the opposite of the DCS order that
+	 * mipi_dsi_dcs_set_display_brightness_large() writes.
+	 */
+	mipi_dsi_dcs_write_var_seq_multi(&dsi_ctx, MIPI_DCS_SET_DISPLAY_BRIGHTNESS,
+					 brightness & 0xff, brightness >> 8);
+
+	return dsi_ctx.accum_err;
 }
 
 static const struct backlight_ops aa590_bl_ops = {
