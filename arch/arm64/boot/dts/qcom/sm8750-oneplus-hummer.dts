@@ -146,7 +146,7 @@
 
 			/*
 			 * Held while no display driver runs, or the boot clean-up
-			 * of unused clocks and power domains stops the scanout.
+			 * of unused clocks stops the scanout.
 			 */
 			clocks = <&gcc GCC_DISP_HF_AXI_CLK>,
 				 <&dispcc DISP_CC_MDSS_AHB_CLK>,
@@ -156,10 +156,12 @@
 				 <&dispcc DISP_CC_MDSS_BYTE0_CLK>,
 				 <&dispcc DISP_CC_MDSS_BYTE0_INTF_CLK>,
 				 <&dispcc DISP_CC_MDSS_PCLK0_CLK>;
-			power-domains = <&dispcc MDSS_GDSC>,
-					<&dispcc MDSS_INT2_GDSC>;
-			/* The level of the fastest MDP clock of mdp_opp_table */
-			required-opps = <&rpmhpd_opp_nom_l1>, <&rpmhpd_opp_nom_l1>;
+			/*
+			 * SAFE MODE: no power-domains/required-opps here. Enabling
+			 * both MDSS GDSCs from the framebuffer, with no display
+			 * driver to take them over, is the suspected early hang;
+			 * the bootloader already left them on for the splash.
+			 */
 		};
 	};
 
@@ -2152,7 +2154,8 @@
 	memory-region = <&cont_splash_mem>;
 	power-domains = <&dispcc MDSS_GDSC>, <&dispcc MDSS_INT2_GDSC>;
 
-	status = "okay";
+	/* SAFE MODE: leave the display to simpledrm/fbcon. */
+	status = "disabled";
 };
 
 &mdss_mdp {
