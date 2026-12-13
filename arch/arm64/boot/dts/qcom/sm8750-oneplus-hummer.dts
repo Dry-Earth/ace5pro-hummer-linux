@@ -1347,6 +1347,13 @@
 		compatible = "qcom,wcd9395-usbss", "qcom,wcd9390-usbss";
 		reg = <0xe>;
 
+		/*
+		 * DEBUG: without the ADSP the typec port that drives this
+		 * switch never appears, and probing it may leave the USB path
+		 * away from the SoC. Keep the bootloader's routing.
+		 */
+		status = "disabled";
+
 		vdd-supply = <&vreg_l15b_1p8>;
 		reset-gpios = <&tlmm 101 GPIO_ACTIVE_LOW>;
 
@@ -1435,6 +1442,10 @@
 	};
 };
 
+/*
+ * charge_pump_second: disabled on hummer. The phone has no second charge
+ * pump; erhai's two SC8547s are not its charging design.
+ */
 &i2c_hub_2 {
 	clock-frequency = <400000>;
 	status = "okay";
@@ -1442,11 +1453,7 @@
 	charge_pump_second: charge-pump@6f {
 		compatible = "southchip,sc8547";
 		reg = <0x6f>;
-
-		southchip,vbat-ovp-microvolt = <4850000>;
-		southchip,vbus-ovp-microvolt = <10500000>;
-		southchip,ibus-ocp-microamp = <4500000>;
-		southchip,switching-frequency-hz = <600000>;
+		status = "disabled";
 	};
 };
 
@@ -1454,9 +1461,17 @@
 	clock-frequency = <400000>;
 	status = "okay";
 
+	/*
+	 * hummer's SC8517 sits at 0x69 on this bus, but its SuperVOOC has to
+	 * go through the ADSP VOOC PHY (oplus,adsp-voocphy in the vendor
+	 * tree) and the WCD939x DPDM switch, not through the AP-driven path
+	 * this node was written for. Disabled until that is ported; the
+	 * battery then charges through the PMIC at the adapter's default.
+	 */
 	charge_pump_main: charge-pump@6f {
 		compatible = "southchip,sc8547a";
 		reg = <0x6f>;
+		status = "disabled";
 
 		interrupts-extended = <&tlmm 163 IRQ_TYPE_EDGE_FALLING>;
 		pinctrl-0 = <&cp_main_irq_default>;
@@ -2133,7 +2148,14 @@
 	memory-region = <&cont_splash_mem>;
 	power-domains = <&dispcc MDSS_GDSC>, <&dispcc MDSS_INT2_GDSC>;
 
-	status = "okay";
+	/*
+	 * DEBUG: the first boot of this port got as far as driving the panel
+	 * (a white flash, then garbage, then black) but never brought USB up.
+	 * Keep the display out of the way until USB, the initramfs and the
+	 * boot log can be seen; simpledrm then keeps the bootloader's
+	 * framebuffer for the install screen.
+	 */
+	status = "disabled";
 };
 
 &mdss_mdp {
@@ -2361,7 +2383,8 @@
 };
 
 &spi4 {
-	status = "okay";
+	/* DEBUG: keep the touch out until USB and the boot log are visible. */
+	status = "disabled";
 
 	/*
 	 * Synaptics S3910 (TouchComm) on the same SPI4 the tablet's in-cell
@@ -2828,11 +2851,16 @@
 
 &usb {
 	/*
-	 * The UCSI port of pmic-glink switches the role; without it (no
-	 * ADSP) the controller stays in its default, peripheral, role.
+	 * The UCSI port of pmic-glink switches the role, but it needs the
+	 * ADSP, whose firmware is not in place yet. Start as a gadget so the
+	 * install screen gets USB regardless; the role switch can take over
+	 * once the ADSP firmware is packaged.
+	 *
 	 * SuperSpeed over the QMP combo PHY, which takes the plug
 	 * orientation from the Type-C port, as stock runs it.
 	 */
+	dr_mode = "peripheral";
+	role-switch-default-mode = "peripheral";
 	maximum-speed = "super-speed";
 
 	status = "okay";
