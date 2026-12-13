@@ -138,6 +138,13 @@
 		/* Bootloader splash, left running by ABL (AA590, one DSI link) */
 		framebuffer: framebuffer@fc800000 {
 			compatible = "simple-framebuffer";
+			/*
+			 * DEBUG: with mdss disabled, this node only enables the
+			 * display clocks and both MDSS power domains with no
+			 * driver to take over, which may be what hangs the boot.
+			 * Keep the whole display subsystem untouched.
+			 */
+			status = "disabled";
 			reg = <0x0 0xfc800000 0x0 (1264 * 2780 * 4)>;
 			width = <1264>;
 			height = <2780>;
