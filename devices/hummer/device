@@ -1,0 +1,5 @@
+# OnePlus Ace 5 Pro (PKR110)
+name='OnePlus Ace 5 Pro'
+vendor=qcom
+soc=sm8750
+boot=android-gki

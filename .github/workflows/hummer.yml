@@ -1,0 +1,104 @@
+# Build the OnePlus Ace 5 Pro (hummer) kernel of linux-perpetua and
+# publish the release folder that phonewave's devices/hummer/boot/build-boot.sh
+# consumes: artifacts/{Image,hummer.dtb,kernel.config,System.map},
+# modules-root/lib/modules/<release>/, manifest.json.
+#
+# No boot image is made here: devices/boot/android-gki needs the phone's own
+# stock boot.img as the header/AVB template, which does not belong in a
+# public repository. Run build-boot.sh on a machine that has it.
+
+name: hummer
+
+on:
+  push:
+    branches: [hummer]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/share/swift /usr/local/lib/android \
+            /opt/ghc /opt/hostedtoolcache /usr/local/share/boost
+          sudo apt-get clean
+          df -h /
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bc bison flex libssl-dev libelf-dev libncurses-dev \
+            clang lld llvm lld-18 llvm-18 \
+            device-tree-compiler cpio kmod rsync xz-utils zstd lz4 \
+            dwarves python3 python3-pip
+          python3 -m pip install --break-system-packages dtschema
+          clang --version
+          pahole --version
+
+      - name: Configure
+        run: |
+          ARCH=arm64 LLVM=1 devices/config hummer ../build-hummer
+          grep -E 'CONFIG_BUILTIN_DTB_NAME|CONFIG_DRM_PANEL_ONEPLUS_HUMMER_AA590' \
+            ../build-hummer/.config
+
+      - name: Build kernel, modules and device trees
+        run: |
+          make -j"$(nproc)" ARCH=arm64 LLVM=1 O=../build-hummer \
+            LOCALVERSION=-devices1-hummer Image modules dtbs
+
+      - name: Check the device registration
+        continue-on-error: true
+        run: |
+          ARCH=arm64 LLVM=1 devices/check hummer ../build-hummer
+
+      - name: Assemble the phonewave kernel release
+        run: |
+          set -eu
+          D=hummer
+          N=1
+          O=../build-hummer
+          R=../release/devices-$N-$D
+
+          mkdir -p "$R/artifacts"
+          make ARCH=arm64 LLVM=1 O=$O LOCALVERSION=-devices$N-$D \
+            INSTALL_MOD_PATH="$PWD/$R/modules-root" INSTALL_MOD_STRIP=1 \
+            modules_install
+          cp $O/arch/arm64/boot/Image "$R/artifacts/Image"
+          DTB=$(sed -n 's/^CONFIG_BUILTIN_DTB_NAME="\(.*\)"/\1/p' $O/.config)
+          cp "$O/arch/arm64/boot/dts/$DTB.dtb" "$R/artifacts/$D.dtb"
+          cp $O/.config "$R/artifacts/kernel.config"
+          cp $O/System.map "$R/artifacts/System.map"
+          printf '{"release": "%s"}\n' "$(cat $O/include/config/kernel.release)" \
+            > "$R/manifest.json"
+
+          find "$R" -maxdepth 2 -type f | sort | head -20
+          du -sh "$R"
+
+      - name: Upload the kernel release
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-perpetua-hummer-${{ github.sha }}
+          path: release/
+          if-no-files-found: error
+
+      - name: Upload the build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs-${{ github.sha }}
+          path: |
+            ../build-hummer/.config
+            ../build-hummer/include/config/kernel.release
