@@ -50,27 +50,27 @@ jobs:
 
       - name: Configure
         run: |
-          ARCH=arm64 LLVM=1 devices/config hummer ../build-hummer
+          ARCH=arm64 LLVM=1 devices/config hummer build-hummer
           grep -E 'CONFIG_BUILTIN_DTB_NAME|CONFIG_DRM_PANEL_ONEPLUS_HUMMER_AA590' \
-            ../build-hummer/.config
+            build-hummer/.config
 
       - name: Build kernel, modules and device trees
         run: |
-          make -j"$(nproc)" ARCH=arm64 LLVM=1 O=../build-hummer \
+          make -j"$(nproc)" ARCH=arm64 LLVM=1 O=build-hummer \
             LOCALVERSION=-devices1-hummer Image modules dtbs
 
       - name: Check the device registration
         continue-on-error: true
         run: |
-          ARCH=arm64 LLVM=1 devices/check hummer ../build-hummer
+          ARCH=arm64 LLVM=1 devices/check hummer build-hummer
 
       - name: Assemble the phonewave kernel release
         run: |
           set -eu
           D=hummer
           N=1
-          O=../build-hummer
-          R=../release/devices-$N-$D
+          O=build-hummer
+          R=release/devices-$N-$D
 
           mkdir -p "$R/artifacts"
           make ARCH=arm64 LLVM=1 O=$O LOCALVERSION=-devices$N-$D \
@@ -100,5 +100,5 @@ jobs:
         with:
           name: build-logs-${{ github.sha }}
           path: |
-            ../build-hummer/.config
-            ../build-hummer/include/config/kernel.release
+            build-hummer/.config
+            build-hummer/include/config/kernel.release
