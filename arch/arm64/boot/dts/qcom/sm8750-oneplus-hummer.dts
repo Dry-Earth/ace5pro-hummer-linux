@@ -2851,15 +2851,17 @@
 &usb {
 	/*
 	 * The UCSI port of pmic-glink switches the role, but it needs the
-	 * ADSP, whose firmware is not in place yet. Start as a gadget so the
-	 * install screen gets USB regardless; the role switch can take over
-	 * once the ADSP firmware is packaged.
+	 * ADSP, whose firmware is not in place yet. Without that port the
+	 * usb-role-switch property keeps dwc3 waiting for a role switch
+	 * provider that never appears, so the controller never probes;
+	 * delete it and run fixed as a gadget, which is what the install
+	 * screen needs. Put it back when the ADSP firmware is packaged.
 	 *
 	 * SuperSpeed over the QMP combo PHY, which takes the plug
 	 * orientation from the Type-C port, as stock runs it.
 	 */
 	dr_mode = "peripheral";
-	role-switch-default-mode = "peripheral";
+	/delete-property/ usb-role-switch;
 	maximum-speed = "super-speed";
 
 	status = "okay";
