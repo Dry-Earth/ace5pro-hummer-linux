@@ -245,6 +245,9 @@
 	panel_vddr: regulator-panel-vddr {
 		compatible = "regulator-fixed";
 
+		/* SAFE MODE: keep the PMIC GPIO7 write out of the boot. */
+		status = "disabled";
+
 		regulator-name = "panel_vddr";
 		regulator-min-microvolt = <1800000>;
 		regulator-max-microvolt = <1800000>;
@@ -2881,4 +2884,50 @@
 	phys = <&pmih0108_eusb2_repeater>;
 
 	status = "okay";
+};
+
+/*
+ * SAFE MODE (debug): the debug images hang before /init even with the
+ * display disabled. Keep the subsystems whose early probe can stall the
+ * boot out of it; the heartbeat init_boot then says whether the kernel
+ * reaches userspace.
+ */
+&usb {
+	status = "disabled";
+};
+
+&usb_hsphy {
+	status = "disabled";
+};
+
+&usb_dp_qmpphy {
+	status = "disabled";
+};
+
+&ufs_mem_hc {
+	status = "disabled";
+};
+
+&ufs_mem_phy {
+	status = "disabled";
+};
+
+&pcie0 {
+	status = "disabled";
+};
+
+&pcie0_phy {
+	status = "disabled";
+};
+
+&remoteproc_adsp {
+	status = "disabled";
+};
+
+&remoteproc_cdsp {
+	status = "disabled";
+};
+
+&remoteproc_soccp {
+	status = "disabled";
 };
