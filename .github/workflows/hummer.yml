@@ -1,7 +1,10 @@
 # Build the OnePlus Ace 5 Pro (hummer) kernel of linux-perpetua and
 # publish the release folder that phonewave's devices/hummer/boot/build-boot.sh
 # consumes: artifacts/{Image,hummer.dtb,kernel.config,System.map},
-# modules-root/lib/modules/<release>/, manifest.json.
+# modules-root/lib/modules/<release>/, manifest.json, and tail.erofs (the
+# erofs tail image/boot-tail packs from the release and Dry-Earth/phonewave's
+# hummer branch devices/hummer/boot/tail, with the firmware the boot image
+# carries: GPU, Wi-Fi, Bluetooth, stock-firmware.conf).
 #
 # No boot image is made here: devices/boot/android-gki needs the phone's own
 # stock boot.img as the header/AVB template, which does not belong in a
@@ -59,7 +62,7 @@ jobs:
             bc bison flex libssl-dev libelf-dev libncurses-dev \
             clang lld llvm lld-18 llvm-18 \
             device-tree-compiler cpio kmod rsync xz-utils zstd lz4 \
-            dwarves python3 python3-pip ccache
+            erofs-utils dwarves python3 python3-pip ccache
           python3 -m pip install --break-system-packages dtschema
           clang --version
           pahole --version
@@ -109,6 +112,15 @@ jobs:
         run: |
           ARCH=arm64 LLVM=1 devices/check hummer build-hummer
 
+      - name: Checkout the phonewave device package
+        if: ${{ !inputs.check-dts }}
+        uses: actions/checkout@v4
+        with:
+          repository: Dry-Earth/phonewave
+          ref: hummer
+          path: phonewave
+          fetch-depth: 1
+
       - name: Assemble the phonewave kernel release
         if: ${{ !inputs.check-dts }}
         run: |
@@ -139,6 +151,14 @@ jobs:
 
           find "$R" -maxdepth 2 -type f | sort | head -20
           du -sh "$R"
+
+      - name: Pack the boot tail
+        if: ${{ !inputs.check-dts }}
+        run: |
+          set -eu
+          phonewave/image/boot-tail release/devices-1-hummer \
+            phonewave/devices/hummer/boot/tail release/tail.erofs
+          ls -l release/tail.erofs
 
       - name: Upload the kernel release
         if: ${{ !inputs.check-dts }}
