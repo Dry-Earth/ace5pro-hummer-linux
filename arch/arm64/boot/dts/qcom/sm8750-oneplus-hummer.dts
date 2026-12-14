@@ -1236,7 +1236,6 @@
 	firmware-name = "qcom/gen80000_zap.mbn";
 };
 
-/*
 &i2c_master_hub_0 {
 	/*
 	 * The I2C "hub" QUP at 0x9c0000 carries the tablet's backlight
@@ -1359,7 +1358,6 @@
 	};
 };
 
-/*
 &pmk8550_vadc {
 	channel@44 {
 		reg = <0x44>;
@@ -1409,7 +1407,6 @@
 	};
 };
 
-/*
 &mdss {
 	/*
 	 * The display is handed over as the bootloader runs it, reading the
@@ -1595,7 +1592,6 @@
 	status = "okay";
 };
 
-/*
 /* The stock kernel drives the touchscreen's chip select at 4 mA. */
 &qup_spi4_cs {
 	drive-strength = <4>;
@@ -1919,7 +1915,6 @@
 	};
 };
 
-/*
 &ufs_mem_hc {
 	reset-gpios = <&tlmm 215 GPIO_ACTIVE_LOW>;
 
