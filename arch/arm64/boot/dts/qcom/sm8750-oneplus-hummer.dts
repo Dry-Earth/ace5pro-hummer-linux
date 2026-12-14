@@ -2196,9 +2196,8 @@
 		reg = <0>;
 
 		/*
-		 * The driver takes the panel over as the bootloader runs it
-		 * and never asserts this line, so the state the splash left
-		 * stays. It is claimed only to keep it described.
+		 * The driver runs the vendor's reset sequence on this line
+		 * and so takes the panel over from the splash.
 		 */
 		reset-gpios = <&tlmm 98 GPIO_ACTIVE_LOW>;
 
@@ -2206,7 +2205,7 @@
 		vddr-supply = <&panel_vddr>;
 		vci-supply = <&vreg_l13b_3p0>;
 
-		pinctrl-0 = <&sde_dsi_active>;
+		pinctrl-0 = <&sde_dsi_active &sde_te_active>;
 		pinctrl-1 = <&sde_dsi_suspend>;
 		pinctrl-names = "default", "sleep";
 
@@ -2567,6 +2566,18 @@
 		function = "gpio";
 		drive-strength = <8>;
 		bias-disable;
+	};
+
+	/*
+	 * The AA590 is a command-mode panel, so it does drive the tearing
+	 * effect line the stock kernel muxes on gpio86, and the display
+	 * controller waits for it on every frame.
+	 */
+	sde_te_active: sde-te-active-state {
+		pins = "gpio86";
+		function = "mdp_vsync";
+		drive-strength = <2>;
+		bias-pull-down;
 	};
 
 	sde_dsi_suspend: sde-dsi-suspend-state {
