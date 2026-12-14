@@ -6,6 +6,12 @@
 # No boot image is made here: devices/boot/android-gki needs the phone's own
 # stock boot.img as the header/AVB template, which does not belong in a
 # public repository. Run build-boot.sh on a machine that has it.
+#
+# The build is cached with ccache. The first run fills the cache (~30 min);
+# later runs that only touch a device tree or a driver rebuild in minutes.
+#
+# workflow_dispatch with check-dts only builds the device trees (a fast
+# syntax/reference check for the hummer DTS).
 
 name: hummer
 
@@ -13,6 +19,11 @@ on:
   push:
     branches: [hummer]
   workflow_dispatch:
+    inputs:
+      check-dts:
+        description: "Only build the device trees (fast DTS check)"
+        type: boolean
+        default: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -22,6 +33,11 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 360
+    env:
+      CCACHE_DIR: /home/runner/.cache/ccache
+      CCACHE_COMPILERCHECK: content
+      CCACHE_MAXSIZE: 3G
+      CCACHE_NOHASHDIR: "1"
 
     steps:
       - name: Checkout
@@ -43,28 +59,58 @@ jobs:
             bc bison flex libssl-dev libelf-dev libncurses-dev \
             clang lld llvm lld-18 llvm-18 \
             device-tree-compiler cpio kmod rsync xz-utils zstd lz4 \
-            dwarves python3 python3-pip
+            dwarves python3 python3-pip ccache
           python3 -m pip install --break-system-packages dtschema
           clang --version
           pahole --version
+          ccache --version
+
+      - name: Restore ccache
+        uses: actions/cache@v4
+        with:
+          path: /home/runner/.cache/ccache
+          key: hummer-ccache-${{ github.sha }}
+          restore-keys: |
+            hummer-ccache-
 
       - name: Configure
         run: |
           ARCH=arm64 LLVM=1 devices/config hummer build-hummer
           grep -E 'CONFIG_BUILTIN_DTB_NAME|CONFIG_DRM_PANEL_ONEPLUS_HUMMER_AA590' \
             build-hummer/.config
+          grep -E '^CONFIG_SPI_QCOM_GENI=' build-hummer/.config
 
-      - name: Build kernel, modules and device trees
+      - name: Build device trees only
+        if: ${{ inputs.check-dts }}
         run: |
           make -j"$(nproc)" ARCH=arm64 LLVM=1 O=build-hummer \
-            LOCALVERSION=-devices1-hummer Image modules dtbs
+            LOCALVERSION=-devices1-hummer dtbs
+
+      - name: Upload the device trees
+        if: ${{ inputs.check-dts }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: hummer-dtbs-${{ github.sha }}
+          path: |
+            build-hummer/arch/arm64/boot/dts/qcom/sm8750-oneplus-hummer.dtb
+            build-hummer/arch/arm64/boot/dts/qcom/sm8750-oneplus-hummer-ref.dtb
+          if-no-files-found: error
+
+      - name: Build kernel, modules and device trees
+        if: ${{ !inputs.check-dts }}
+        run: |
+          make -j"$(nproc)" ARCH=arm64 LLVM=1 O=build-hummer \
+            LOCALVERSION=-devices1-hummer CC="ccache clang" \
+            Image modules dtbs
 
       - name: Check the device registration
+        if: ${{ !inputs.check-dts }}
         continue-on-error: true
         run: |
           ARCH=arm64 LLVM=1 devices/check hummer build-hummer
 
       - name: Assemble the phonewave kernel release
+        if: ${{ !inputs.check-dts }}
         run: |
           set -eu
           D=hummer
@@ -95,6 +141,7 @@ jobs:
           du -sh "$R"
 
       - name: Upload the kernel release
+        if: ${{ !inputs.check-dts }}
         uses: actions/upload-artifact@v4
         with:
           name: linux-perpetua-hummer-${{ github.sha }}
