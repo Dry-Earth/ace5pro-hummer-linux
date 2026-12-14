@@ -225,6 +225,8 @@ device_initcall(hummer_progress_device);
 static int __init hummer_progress_late(void)
 {
 	hummer_band(6);
+	/* The console exists by now: stop painting over what it prints. */
+	cancel_delayed_work_sync(&hummer_work);
 	return 0;
 }
 late_initcall(hummer_progress_late);
