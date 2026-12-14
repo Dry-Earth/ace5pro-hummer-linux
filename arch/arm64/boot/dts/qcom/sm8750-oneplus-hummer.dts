@@ -1228,7 +1228,12 @@
  * as gen80000_zap.mbn.
  */
 &gpu_zap_shader {
-	firmware-name = "qcom/sm8750/oneplus/hummer/gen80000_zap.mbn";
+	/*
+	 * Not under qcom/sm8750/oneplus/hummer: the early userspace bind-mounts
+	 * the stock modem firmware over that folder (stock-firmware.conf), which
+	 * would hide the shader.
+	 */
+	firmware-name = "qcom/gen80000_zap.mbn";
 };
 
 /*
