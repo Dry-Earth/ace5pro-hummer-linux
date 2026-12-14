@@ -1261,12 +1261,7 @@
 };
 
 &i2c_master_hub_0 {
-	/*
-	 * Re-enabling the hub with the BQ27541 gauge and the SC8517 charger
-	 * brought the boot back to the earlier geni_i2c abort/hang; keep the
-	 * wrapper off until the QUP clock/power sequence is fixed.
-	 */
-	status = "disabled";
+	status = "okay";
 };
 
 /* The charger's interrupt line on TLMM gpio163. */
@@ -1315,7 +1310,7 @@
 		 * driver parks it in TYPEC_STATE_SAFE, which disconnects USB.
 		 * Revisit when the ADSP firmware is packaged.
 		 */
-		status = "disabled";
+		status = "okay";
 
 		vdd-supply = <&vreg_l15b_1p8>;
 		reset-gpios = <&tlmm 101 GPIO_ACTIVE_LOW>;
