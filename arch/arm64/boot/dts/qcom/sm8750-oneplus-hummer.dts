@@ -1315,7 +1315,15 @@
 };
 
 &i2c_master_hub_0 {
-	status = "okay";
+	/*
+	 * The I2C "hub" QUP at 0x9c0000 carries the tablet's backlight
+	 * controller and this phone's charger and gauge buses. Its wrapper
+	 * comes up without the QUP AHB clock here and geni_i2c_init aborts
+	 * with a synchronous external abort (seen 2026-12-14), so keep the
+	 * whole block off until that is understood: nothing the first
+	 * milestone needs is on it.
+	 */
+	status = "disabled";
 };
 
 &i2c_hub_0 {
