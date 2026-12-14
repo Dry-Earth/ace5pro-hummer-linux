@@ -1504,13 +1504,14 @@ static int panel_hummer_aa590_bl_update_status(struct backlight_device *bl)
 	u16 brightness = backlight_get_brightness(bl);
 
 	/*
-	 * The vendor sets qcom,mdss-dsi-bl-inverted-dbv: the level goes to
-	 * 0x51 with its two bytes swapped relative to the DCS order that
-	 * mipi_dsi_dcs_set_display_brightness_large() writes.
+	 * The panel takes the DBV big-endian, as its own vendor commands do
+	 * (0x51 0D BB for 3515): high byte first, then low byte. The old
+	 * low-byte-first order turned a minimum level of 1 into 0x0100 (256)
+	 * and made the bottom of the slider far too bright.
 	 */
 	dsi->mode_flags &= ~MIPI_DSI_MODE_LPM;
 	mipi_dsi_dcs_write_var_seq_multi(&dsi_ctx, MIPI_DCS_SET_DISPLAY_BRIGHTNESS,
-					 brightness & 0xff, brightness >> 8);
+					 brightness >> 8, brightness & 0xff);
 	dsi->mode_flags |= MIPI_DSI_MODE_LPM;
 
 	return dsi_ctx.accum_err;
