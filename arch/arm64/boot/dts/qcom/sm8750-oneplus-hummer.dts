@@ -1570,6 +1570,23 @@
 		overcurrent-thresholds-microamp = <13500000 15000000>;
 		undervoltage-thresholds-microvolt = <2800000 2600000>;
 	};
+
+	/*
+	 * The HAP530 haptics module driving the LRA, with the stock tree's
+	 * values: vmax 1260 mV and an LRA period of 5882 us.
+	 */
+	haptics@f000 {
+		compatible = "qcom,pmih0108-haptics", "qcom,spmi-haptics";
+		reg = <0xf000>, <0xf100>;
+		reg-names = "cfg", "ptn";
+		interrupts = <0x7 0xf0 0x1 IRQ_TYPE_EDGE_RISING>;
+		interrupt-names = "fifo-empty";
+
+		qcom,vmax-microvolt = <1260000>;
+		qcom,lra-period-us = <5882>;
+
+		status = "okay";
+	};
 };
 
 &pmih0108_eusb2_repeater {
@@ -1987,24 +2004,14 @@
 };
 
 /*
- * PCIe and the remoteprocs stay out for now.
+ * The IR blaster on spi5 (stock consumerIr@0, oplus,kookong_ir_spi).
  */
-&pcie0 {
-	status = "disabled";
-};
+&spi5 {
+	status = "okay";
 
-&pcie0_phy {
-	status = "disabled";
-};
-
-&remoteproc_adsp {
-	status = "disabled";
-};
-
-&remoteproc_cdsp {
-	status = "disabled";
-};
-
-&remoteproc_soccp {
-	status = "disabled";
+	irled@0 {
+		compatible = "ir-spi-led";
+		reg = <0>;
+		spi-max-frequency = <5000000>;
+	};
 };
