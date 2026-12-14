@@ -1889,6 +1889,16 @@
 		bias-disable;
 	};
 
+	/*
+	 * The hall sensor line on gpio97, as the stock tree's
+	 * hall_interrupt_input state gives it: an input, pulled high.
+	 */
+	lid_default: lid-default-state {
+		pins = "gpio97";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-up;
+	};
 };
 
 /*
