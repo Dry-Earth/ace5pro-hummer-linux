@@ -2896,17 +2896,8 @@
 };
 
 /*
- * The rest of the boot-time hardware stays out for now: the display and
- * the touchscreen come first, UFS, PCIe and the remoteprocs follow.
+ * PCIe and the remoteprocs stay out for now.
  */
-&ufs_mem_hc {
-	status = "disabled";
-};
-
-&ufs_mem_phy {
-	status = "disabled";
-};
-
 &pcie0 {
 	status = "disabled";
 };
