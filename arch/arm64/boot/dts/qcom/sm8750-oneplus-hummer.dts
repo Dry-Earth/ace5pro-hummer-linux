@@ -1089,65 +1089,150 @@
 			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
 		};
 	};
+
+	regulators-6 {
+		compatible = "qcom,pm8010-rpmh-regulators";
+		qcom,pmic-id = "M_E1";
+
+		/* Camera supplies (stock PM8010M LDO1-LDO7). */
+		vreg_l1m_1p05: ldo1 {
+			regulator-name = "vreg_l1m_1p05";
+			regulator-min-microvolt = <1050000>;
+			regulator-max-microvolt = <1050000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+		};
+
+		vreg_l2m_1p1: ldo2 {
+			regulator-name = "vreg_l2m_1p1";
+			regulator-min-microvolt = <1100000>;
+			regulator-max-microvolt = <1100000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+		};
+
+		vreg_l3m_2p8: ldo3 {
+			regulator-name = "vreg_l3m_2p8";
+			regulator-min-microvolt = <2800000>;
+			regulator-max-microvolt = <2900000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+		};
+
+		vreg_l4m_2p8: ldo4 {
+			regulator-name = "vreg_l4m_2p8";
+			regulator-min-microvolt = <2800000>;
+			regulator-max-microvolt = <2800000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+		};
+
+		vreg_l5m_1p8: ldo5 {
+			regulator-name = "vreg_l5m_1p8";
+			regulator-min-microvolt = <1800000>;
+			regulator-max-microvolt = <1800000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+			regulator-always-on;
+		};
+
+		vreg_l6m_1p8: ldo6 {
+			regulator-name = "vreg_l6m_1p8";
+			regulator-min-microvolt = <1800000>;
+			regulator-max-microvolt = <1800000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+		};
+
+		vreg_l7m_2p8: ldo7 {
+			regulator-name = "vreg_l7m_2p8";
+			regulator-min-microvolt = <2800000>;
+			regulator-max-microvolt = <3000000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+		};
+	};
 };
 
 /*
- * Rear SmartSens C658 on CCI0 master 1 into CSIPHY4, front SmartSens D154
- * on QUPv3 SE9 into CSIPHY5, four lanes each, as the stock camera
- * overlay wires them. The CSIPHYs take their 0.9 V rails from L3I (rear)
- * and L1F (front) and their 1.2 V rail from L3G.
+ * Cameras: main Sony IMX906 (50 MP, CCI0 master 1, CSIPHY5 C-PHY with the
+ * GT9772 autofocus motor and calibration EEPROM) and ultra-wide Sony IMX355
+ * (CCI0 master 0, CSIPHY1 D-PHY). Both take their rails from the PM8010M
+ * regulator block (L1M-L7M). The 2 MP macro and front IMX615 are added
+ * once their drivers are settled.
  */
 &camss {
 	status = "okay";
 };
 
-&camss_csiphy4_in_port {
-	camss_csiphy4_inep: endpoint {
+&camss_csiphy1_in_port {
+	camss_csiphy1_inep: endpoint {
 		data-lanes = <1 2 3 4>;
-		remote-endpoint = <&csiphy4_out_ep>;
+		remote-endpoint = <&csiphy1_out_ep>;
 	};
 };
 
 &camss_csiphy5_in_port {
 	camss_csiphy5_inep: endpoint {
-		data-lanes = <1 2 3 4>;
+		bus-type = <MEDIA_BUS_TYPE_CSI2_CPHY>;
+		data-lanes = <1 2 3>;
 		remote-endpoint = <&csiphy5_out_ep>;
 	};
 };
 
-/* Stock drives only master 1; gpio113/114 of master 0 stay unclaimed */
 &cci0 {
-	pinctrl-0 = <&cci0_1_default>;
-	pinctrl-1 = <&cci0_1_sleep>;
-
 	status = "okay";
 };
 
+/* Ultra-wide: Sony IMX355 on CCI0 master 0 into CSIPHY1. */
 &cci0_i2c0 {
-	status = "disabled";
+	clock-frequency = <400000>;
+
+	camera@1a {
+		compatible = "sony,imx355";
+		reg = <0x1a>;
+
+		clocks = <&cambistmclkcc CAM_BIST_MCLK_CC_MCLK0_CLK>;
+		assigned-clocks = <&cambistmclkcc CAM_BIST_MCLK_CC_MCLK0_CLK>;
+		assigned-clock-rates = <19200000>;
+
+		power-domains = <&camcc CAM_CC_TITAN_TOP_GDSC>;
+
+		reset-gpios = <&tlmm 178 GPIO_ACTIVE_LOW>;
+
+		avdd-supply = <&vreg_l4m_2p8>;
+		dvdd-supply = <&vreg_l1i_1p2>;
+		dovdd-supply = <&vreg_l5m_1p8>;
+
+		orientation = <1>;
+		rotation = <0>;
+
+		pinctrl-0 = <&cam0_default>, <&cam_wide_reset_default>;
+		pinctrl-names = "default";
+
+		port {
+			cam_wide_ep: endpoint {
+				data-lanes = <1 2 3 4>;
+				link-frequencies = /bits/ 64 <360000000>;
+				remote-endpoint = <&csiphy1_in_ep>;
+			};
+		};
+	};
 };
 
+/* Main: Sony IMX906 on CCI0 master 1 into CSIPHY5 (C-PHY, three trios). */
 &cci0_i2c1 {
 	clock-frequency = <400000>;
 
-	/* Rear, SmartSens chip ID 0xc658, 8-bit address 0x6c in stock */
-	camera@36 {
-		compatible = "smartsens,c658";
-		reg = <0x36>;
+	camera@1a {
+		compatible = "sony,imx906";
+		reg = <0x1a>;
 
-		/* CAMIF_MCLK1 on gpio90, 19.2 MHz */
 		clocks = <&cambistmclkcc CAM_BIST_MCLK_CC_MCLK1_CLK>;
 		assigned-clocks = <&cambistmclkcc CAM_BIST_MCLK_CC_MCLK1_CLK>;
 		assigned-clock-rates = <19200000>;
 
 		power-domains = <&camcc CAM_CC_TITAN_TOP_GDSC>;
 
-		/* CAM_RESET1 */
 		reset-gpios = <&pm8550ve_i_gpios 5 GPIO_ACTIVE_LOW>;
 
-		avdd-supply = <&vreg_l16b_2p8>;
-		dvdd-supply = <&vreg_l1i_1p2>;
-		dovdd-supply = <&vreg_l4b_1p8>;
+		dovdd-supply = <&vreg_l5m_1p8>;
+		avdd-supply = <&vreg_l3m_2p8>;
+		avdd1p8-supply = <&vreg_l6m_1p8>;
+		dvdd-supply = <&vreg_l2m_1p1>;
 
 		orientation = <1>;
 		rotation = <0>;
@@ -1155,59 +1240,70 @@
 		lens-focus = <&cam_rear_vcm>;
 		flash-leds = <&flash_rear_0>, <&flash_rear_1>;
 
+		nvmem-cells = <&cam_main_qsc>;
+		nvmem-cell-names = "qsc";
+
 		pinctrl-0 = <&cam1_default>, <&cam_rear_reset_default>;
 		pinctrl-names = "default";
 
 		port {
-			cam_rear_ep: endpoint {
-				data-lanes = <1 2 3 4>;
-				link-frequencies = /bits/ 64 <662400000>;
-				remote-endpoint = <&csiphy4_in_ep>;
+			cam_main_ep: endpoint {
+				bus-type = <MEDIA_BUS_TYPE_CSI2_CPHY>;
+				data-lanes = <1 2 3>;
+				link-frequencies = /bits/ 64 <1634400000 1020000000
+							      1434000000 798600000>;
+				remote-endpoint = <&csiphy5_in_ep>;
 			};
 		};
 	};
 
-	/* Autofocus, 8-bit address 0x18 in stock */
+	/* Autofocus: Giantec GT9772, driven as a DW9719-family VCM. */
 	cam_rear_vcm: actuator@c {
 		compatible = "giantec,gt9772";
 		reg = <0x0c>;
 
-		vdd-supply = <&vreg_l9b_2p8>;
+		vdd-supply = <&vreg_l7m_2p8>;
 	};
 
-	/*
-	 * Module calibration, 8-bit address 0xa0 in stock, data up to 0x6d2a.
-	 * Stock powers every camera rail to read it; the I/O rail is always
-	 * on, so the autofocus rail is the one this node switches.
-	 */
+	/* Module calibration and the IMX906 QSC data (0x2210, 0xc00 bytes). */
 	eeprom@50 {
 		compatible = "atmel,24c256";
 		reg = <0x50>;
 
-		vcc-supply = <&vreg_l9b_2p8>;
+		vcc-supply = <&vreg_l5m_1p8>;
 		read-only;
+
+		nvmem-layout {
+			compatible = "fixed-layout";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			cam_main_qsc: qsc@2210 {
+				reg = <0x2210 0xc00>;
+			};
+		};
 	};
 };
 
-&csiphy4 {
-	vdda-0p9-supply = <&vreg_l3i_0p88>;
+&csiphy1 {
+	vdda-0p9-supply = <&vreg_l1f_0p88>;
 	vdda-1p2-supply = <&vreg_l3g_1p2>;
 
 	status = "okay";
 };
 
-&csiphy4_in_port {
-	csiphy4_in_ep: endpoint {
+&csiphy1_in_port {
+	csiphy1_in_ep: endpoint {
 		bus-type = <MEDIA_BUS_TYPE_CSI2_DPHY>;
 		clock-lanes = <0>;
 		data-lanes = <1 2 3 4>;
-		remote-endpoint = <&cam_rear_ep>;
+		remote-endpoint = <&cam_wide_ep>;
 	};
 };
 
-&csiphy4_out_port {
-	csiphy4_out_ep: endpoint {
-		remote-endpoint = <&camss_csiphy4_inep>;
+&csiphy1_out_port {
+	csiphy1_out_ep: endpoint {
+		remote-endpoint = <&camss_csiphy1_inep>;
 	};
 };
 
@@ -1220,10 +1316,9 @@
 
 &csiphy5_in_port {
 	csiphy5_in_ep: endpoint {
-		bus-type = <MEDIA_BUS_TYPE_CSI2_DPHY>;
-		clock-lanes = <0>;
-		data-lanes = <1 2 3 4>;
-		remote-endpoint = <&cam_front_ep>;
+		bus-type = <MEDIA_BUS_TYPE_CSI2_CPHY>;
+		data-lanes = <1 2 3>;
+		remote-endpoint = <&cam_main_ep>;
 	};
 };
 
@@ -1288,6 +1383,15 @@
 		bias-pull-down;
 		input-enable;
 	};
+
+
+	cam_wide_reset_default: cam-wide-reset-default-state {
+		pins = "gpio178";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+		output-low;
+	};
 };
 
 /*
@@ -1342,45 +1446,9 @@
 	};
 };
 
-/* Only the front camera and its in-sensor EEPROM sit on this bus */
+/* Front camera (Sony IMX615) is added with its driver. */
 &i2c9 {
-	clock-frequency = <400000>;
-
-	status = "okay";
-
-	/* Front, SmartSens chip ID 0xd154, 8-bit address 0x20 in stock */
-	camera@10 {
-		compatible = "smartsens,d154";
-		reg = <0x10>;
-
-		/* CAMIF_MCLK4 on gpio93, 19.2 MHz */
-		clocks = <&cambistmclkcc CAM_BIST_MCLK_CC_MCLK4_CLK>;
-		assigned-clocks = <&cambistmclkcc CAM_BIST_MCLK_CC_MCLK4_CLK>;
-		assigned-clock-rates = <19200000>;
-
-		power-domains = <&camcc CAM_CC_TITAN_TOP_GDSC>;
-
-		/* CAM_RESET4 */
-		reset-gpios = <&tlmm 7 GPIO_ACTIVE_LOW>;
-
-		avdd-supply = <&vreg_l16b_2p8>;
-		dvdd-supply = <&vreg_l11b_1p2>;
-		dovdd-supply = <&vreg_l4b_1p8>;
-
-		orientation = <0>;
-		rotation = <0>;
-
-		pinctrl-0 = <&cam4_default>, <&cam_front_reset_default>;
-		pinctrl-names = "default";
-
-		port {
-			cam_front_ep: endpoint {
-				data-lanes = <1 2 3 4>;
-				link-frequencies = /bits/ 64 <330000000>;
-				remote-endpoint = <&csiphy5_in_ep>;
-			};
-		};
-	};
+	status = "disabled";
 };
 
 /* The TI BQ27541 pack gauge on hub i2c1 (stock bq27541-battery@55). */
