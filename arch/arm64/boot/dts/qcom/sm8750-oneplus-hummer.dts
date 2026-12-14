@@ -40,23 +40,16 @@
 	 */
 	aliases {
 		/*
-		 * The I2C buses in the order they probed before the hub's
-		 * second bus, for the fuel gauge, was enabled: the bus
-		 * numbers name the devices on them (sc8547 1-006f, ...).
+		/*
+		 * The i2c buses this phone uses that have a mainline driver: the
+		 * WCD939x mux (i2c3), the front camera (i2c9), its CCI bus and the
+		 * pack gauge (i2c_hub_1, on the hub QUP).
 		 */
-		i2c0 = &i2c_hub_0;
-		i2c1 = &i2c_hub_2;
-		i2c2 = &i2c_hub_3;
-		i2c3 = &i2c_hub_4;
-		i2c4 = &i2c_hub_8;
-		i2c5 = &i2c_hub_9;
 		i2c6 = &i2c9;
-		i2c7 = &i2c11;
 		i2c8 = &i2c3;
 		i2c9 = &cci0_i2c1;
 		i2c10 = &i2c_hub_1;
 		serial1 = &uart14;
-		serial2 = &uart8;
 	};
 
 	/*
@@ -336,31 +329,6 @@
 			};
 		};
 
-		/*
-		 * The boost the charger firmware drives for the stylus coil.
-		 * Stock idles it at 7 V and raises it to 10 V while a stylus
-		 * is attached (oplus-chg-erhai-common.dtsi:1868-1869).
-		 */
-		pen_boost: regulator-pen-boost {
-			regulator-name = "pen_boost";
-			regulator-min-microvolt = <7000000>;
-			regulator-max-microvolt = <10000000>;
-		};
-	};
-
-	/*
-	 * The keyboard cover's supply on the pogo pins, switched by gpio85
-	 * (erhai-oplus-pogopin-kb-24924.dtsi:101-123).
-	 */
-	pogo_vcc: pogo-vcc-regulator {
-		compatible = "regulator-fixed";
-
-		regulator-name = "pogo_vcc";
-		gpio = <&tlmm 85 GPIO_ACTIVE_HIGH>;
-		enable-active-high;
-
-		pinctrl-0 = <&pogo_vcc_en>;
-		pinctrl-names = "default";
 	};
 
 	reserved-memory {
@@ -391,12 +359,6 @@
 	 * PM8550VE-F GPIO 3; the stock fdt drives it from the vendor
 	 * bluetooth driver through the same "bt_uwb_en" pinctrl state.
 	 */
-	/*
-	 * The six AW88261 speaker amplifiers share the secondary MI2S
-	 * (stock: TDM-LPAIF-RX-SECONDARY on gpio121-124). It runs as plain
-	 * stereo I2S here: each amplifier's tuning selects its own half of
-	 * the frame, as the stock tuning's I2SCTRL1 channel select does.
-	 */
 	sound {
 		compatible = "qcom,sm8750-sndcard", "qcom,sm8450-sndcard";
 		pinctrl-0 = <&i2s1_default>;
@@ -422,29 +384,6 @@
 		 * (stock TDM-LPAIF-RX-SECONDARY); each plays the slot of its
 		 * awinic,audio-channel.
 		 */
-		speaker-dai-link {
-			link-name = "Secondary TDM Playback";
-
-			codec {
-				sound-dai = <&amp_ch0>, <&amp_ch1>, <&amp_ch2>,
-					    <&amp_ch3>, <&amp_ch5>, <&amp_ch6>;
-				dai-tdm-slot-num = <8>;
-				dai-tdm-slot-width = <32>;
-				dai-tdm-slot-rx-mask = <1 1 1 1 0 1 1 0>;
-			};
-
-			cpu {
-				sound-dai = <&q6apmbedai SECONDARY_TDM_RX_0>;
-				dai-tdm-slot-num = <8>;
-				dai-tdm-slot-width = <32>;
-				dai-tdm-slot-rx-mask = <1 1 1 1 1 1 1 1>;
-			};
-
-			platform {
-				sound-dai = <&q6apm>;
-			};
-		};
-
 		wcd-capture-dai-link {
 			link-name = "WCD Capture";
 
@@ -1293,24 +1232,6 @@
 };
 
 /*
- * The stock kernel runs the panel on two DSI controllers, four lanes each,
- * the second in sync with the first, and lights it with two KTZ8868
- * controllers on two I2C buses.
- */
-&i2c11 {
-	status = "okay";
-
-	backlight_secondary: backlight@11 {
-		compatible = "kinetic,ktz8868b";
-		reg = <0x11>;
-
-		vin-supply = <&vph_pwr>;
-		vddio-supply = <&vreg_l12b_1p8>;
-
-		status = "okay";
-	};
-};
-
 &i2c_master_hub_0 {
 	/*
 	 * The I2C "hub" QUP at 0x9c0000 carries the tablet's backlight
@@ -1321,26 +1242,6 @@
 	 * milestone needs is on it.
 	 */
 	status = "disabled";
-};
-
-&i2c_hub_0 {
-	status = "okay";
-
-	backlight: backlight@11 {
-		compatible = "kinetic,ktz8868a";
-		reg = <0x11>;
-
-		enable-gpios = <&tlmm 15 GPIO_ACTIVE_HIGH>;
-
-		vin-supply = <&vph_pwr>;
-		vddio-supply = <&vreg_l12b_1p8>;
-
-		pinctrl-0 = <&ktz8868_en_active>;
-		pinctrl-1 = <&ktz8868_en_suspend>;
-		pinctrl-names = "default", "sleep";
-
-		status = "okay";
-	};
 };
 
 /*
@@ -1454,529 +1355,6 @@
 };
 
 /*
- * charge_pump_second: disabled on hummer. The phone has no second charge
- * pump; erhai's two SC8547s are not its charging design.
- */
-&i2c_hub_2 {
-	clock-frequency = <400000>;
-	status = "okay";
-
-	charge_pump_second: charge-pump@6f {
-		compatible = "southchip,sc8547";
-		reg = <0x6f>;
-		status = "disabled";
-	};
-};
-
-&i2c_hub_8 {
-	clock-frequency = <400000>;
-	status = "okay";
-
-	/*
-	 * hummer's SC8517 sits at 0x69 on this bus, but its SuperVOOC has to
-	 * go through the ADSP VOOC PHY (oplus,adsp-voocphy in the vendor
-	 * tree) and the WCD939x DPDM switch, not through the AP-driven path
-	 * this node was written for. Disabled until that is ported; the
-	 * battery then charges through the PMIC at the adapter's default.
-	 */
-	charge_pump_main: charge-pump@6f {
-		compatible = "southchip,sc8547a";
-		reg = <0x6f>;
-		status = "disabled";
-
-		interrupts-extended = <&tlmm 163 IRQ_TYPE_EDGE_FALLING>;
-		pinctrl-0 = <&cp_main_irq_default>;
-		pinctrl-names = "default";
-
-		southchip,vbat-ovp-microvolt = <4850000>;
-		southchip,vbus-ovp-microvolt = <10500000>;
-		southchip,ibus-ocp-microamp = <4500000>;
-		southchip,switching-frequency-hz = <500000>;
-		southchip,always-otg-en;
-
-		vooc-phy {
-			mux-states = <&wcd_usbss 1>;
-
-			io-channels = <&pmk8550_vadc 0x747>,
-				      <&pmk8550_vadc 0x74c>,
-				      <&pmk8550_vadc 0x74d>,
-				      <&pmk8550_vadc 0x74b>;
-			io-channel-names = "usb-connector",
-					   "battery-connector",
-					   "board",
-					   "mos";
-
-			southchip,secondary-pump = <&charge_pump_second>;
-
-			/* The VOOC 5.0 curve the 80 W adapter reports. */
-			oneplus,svooc-battery-curve = <4664000 1100000>,
-						      <4664000 2600000>,
-						      <3414000 7300000>;
-
-			/* The driver's total cap; 3.1 A per pump, under the
-			 * per-pump cap, 55 W under the power cap at the
-			 * adapter's 8.5 V. The stock 80 W adapter's curve
-			 * allows more, so the taper and the curve shape the
-			 * rest of the charge. */
-			oneplus,svooc-max-microamp = <6200000>;
-
-			/*
-			 * While the battery holds its charge, power the
-			 * system through the pumps between these adapter
-			 * currents: the stock PLC "svooc" strategy
-			 * (cp_2t1_simple_strategy, strategy_curr_ma).
-			 */
-			oneplus,svooc-bypass-microamp = <1000000 3500000>;
-
-			/*
-			 * Sessions follow the stock board data; the driver's
-			 * debugfs stock_strategy switch turns it off for the
-			 * next session. Numbers from the stock DT
-			 * (notes/erhai/step0/captures/fdt.dts) and the Lineage
-			 * oplus charger.
-			 */
-			oneplus,svooc-stock-strategy;
-			/*
-			 * After a full session, top up at the raised voltage
-			 * limit of fast-full-charge; debugfs fast_full_charge
-			 * turns it off for the next session.
-			 */
-			oneplus,svooc-fast-full-charge;
-
-			/*
-			 * SuperVOOC adapter models and their power,
-			 * oplus_chg_vooc.c:467-512; VOOC-only models have none.
-			 */
-			oneplus,svooc-adapters = <0x11 0x12 50000000>,
-						 <0x14 0x14 65000000>,
-						 <0x1a 0x1b 33000000>,
-						 <0x1c 0x1c 45000000>,
-						 <0x1d 0x1e 44000000>,
-						 <0x21 0x21 50000000>,
-						 <0x22 0x22 44000000>,
-						 <0x23 0x23 50000000>,
-						 <0x24 0x27 55000000>,
-						 <0x28 0x28 65000000>,
-						 <0x2a 0x2a 65000000>,
-						 <0x2b 0x2b 66000000>,
-						 <0x2c 0x2e 67000000>,
-						 <0x31 0x31 50000000>,
-						 <0x32 0x32 120000000>,
-						 <0x33 0x33 50000000>,
-						 <0x35 0x35 65000000>,
-						 <0x36 0x36 66000000>,
-						 <0x37 0x3a 88000000>,
-						 <0x3b 0x3e 100000000>,
-						 <0x47 0x48 120000000>,
-						 <0x49 0x4a 33000000>,
-						 <0x4b 0x4e 80000000>,
-						 <0x51 0x51 125000000>,
-						 <0x61 0x61 33000000>,
-						 <0x62 0x62 50000000>,
-						 <0x63 0x63 65000000>,
-						 <0x64 0x64 66000000>,
-						 <0x65 0x65 80000000>,
-						 <0x66 0x66 65000000>,
-						 <0x67 0x68 125000000>,
-						 <0x69 0x6a 100000000>,
-						 <0x6b 0x6b 120000000>,
-						 <0x6c 0x6d 67000000>,
-						 <0x6e 0x6e 65000000>;
-
-			/* soc_range, fdt.dts:25837 */
-			oneplus,svooc-soc-bands = <20 35 55 75 85 90>;
-			/*
-			 * vooc_low_temp, little_cold, cool, little_cool,
-			 * little_cool_high, normal_low, normal_high and high
-			 * temperatures, fdt.dts:25808-25817. The driver still
-			 * stops at 44 C, so the warm band stays unused.
-			 */
-			oneplus,svooc-temp-bands = <0 50 120 160 210 350 440 500>;
-			/* full_voltage per band, at once and held, fdt.dts:25836 */
-			oneplus,svooc-full-microvolt = <4530000 4520000>,
-						       <4555000 4545000>,
-						       <4555000 4545000>,
-						       <4555000 4545000>,
-						       <4560000 4550000>,
-						       <4555000 4545000>,
-						       <4140000 4130000>;
-			/* vbatt-ov-thr-mv, fdt.dts:33535 */
-			oneplus,svooc-overvoltage-microvolt = <4600000>;
-			/* fastchg_timeout_time_init 301880 x 100 ms, fdt.dts:25826 */
-			oneplus,svooc-timeout-sec = <30188>;
-
-			/* svooc_charge_strategy, fdt.dts:25856-25917 */
-			charge-curves {
-				/* strategy_soc_0_to_50, fdt.dts:25859-25865 */
-				soc-band-0 {
-					/* strategy_temp_little_cold */
-					temp-band-0 = <4150000 3800000>,
-						      <4150000 3500000>,
-						      <4150000 3000000>,
-						      <4510000 2600000>,
-						      <4510000 2500000>,
-						      <4510000 2000000>,
-						      <4510000 1500000>,
-						      <4520000 1000000>;
-					/* strategy_temp_cool */
-					temp-band-1 = <4150000 4800000>,
-						      <4150000 4500000>,
-						      <4150000 4000000>,
-						      <4150000 3500000>,
-						      <4150000 3000000>,
-						      <4200000 2900000>,
-						      <4535000 2500000>,
-						      <4535000 2000000>,
-						      <4535000 1500000>,
-						      <4545000 1000000>;
-					/* strategy_temp_little_cool */
-					temp-band-2 = <4150000 4800000>,
-						      <4150000 4500000>,
-						      <4150000 4000000>,
-						      <4150000 3500000>,
-						      <4150000 3000000>,
-						      <4200000 2900000>,
-						      <4535000 2500000>,
-						      <4535000 2000000>,
-						      <4535000 1500000>,
-						      <4545000 1000000>;
-					/* strategy_temp_little_cool_high */
-					temp-band-3 = <4050000 7300000>,
-						      <4230000 6100000>,
-						      <4230000 5000000>,
-						      <4230000 4000000>,
-						      <4380000 3900000>,
-						      <4380000 3500000>,
-						      <4380000 3000000>,
-						      <4535000 2900000>,
-						      <4535000 2500000>,
-						      <4535000 2000000>,
-						      <4535000 1500000>,
-						      <4545000 1000000>;
-					/* strategy_temp_normal_low */
-					temp-band-4 = <4050000 7300000>,
-						      <4230000 6100000>,
-						      <4230000 5000000>,
-						      <4230000 4000000>,
-						      <4380000 3900000>,
-						      <4380000 3500000>,
-						      <4380000 3000000>,
-						      <4535000 2900000>,
-						      <4535000 2500000>,
-						      <4535000 2000000>,
-						      <4535000 1500000>,
-						      <4545000 1000000>;
-					/* strategy_temp_normal_high */
-					temp-band-5 = <4200000 6100000>,
-						      <4200000 6000000>,
-						      <4200000 5000000>,
-						      <4230000 4800000>,
-						      <4230000 4500000>,
-						      <4230000 4000000>,
-						      <4380000 3900000>,
-						      <4380000 3500000>,
-						      <4380000 3000000>,
-						      <4535000 2900000>,
-						      <4535000 2500000>,
-						      <4535000 2000000>,
-						      <4535000 1500000>,
-						      <4545000 1400000>;
-					/* strategy_temp_warm */
-					temp-band-6 = <4120000 3200000>,
-						      <4120000 3000000>,
-						      <4120000 2500000>,
-						      <4120000 2000000>,
-						      <4120000 1500000>,
-						      <4130000 1000000>;
-				};
-				/* strategy_soc_0_to_50_mid, fdt.dts:25869-25875 */
-				soc-band-1 {
-					/* strategy_temp_little_cold */
-					temp-band-0 = <4150000 3800000>,
-						      <4150000 3500000>,
-						      <4150000 3000000>,
-						      <4510000 2600000>,
-						      <4510000 2500000>,
-						      <4510000 2000000>,
-						      <4510000 1500000>,
-						      <4520000 1000000>;
-					/* strategy_temp_cool */
-					temp-band-1 = <4150000 4800000>,
-						      <4150000 4500000>,
-						      <4150000 4000000>,
-						      <4150000 3500000>,
-						      <4150000 3000000>,
-						      <4200000 2900000>,
-						      <4535000 2500000>,
-						      <4535000 2000000>,
-						      <4535000 1500000>,
-						      <4545000 1000000>;
-					/* strategy_temp_little_cool */
-					temp-band-2 = <4150000 4800000>,
-						      <4150000 4500000>,
-						      <4150000 4000000>,
-						      <4150000 3500000>,
-						      <4150000 3000000>,
-						      <4200000 2900000>,
-						      <4535000 2500000>,
-						      <4535000 2000000>,
-						      <4535000 1500000>,
-						      <4545000 1000000>;
-					/* strategy_temp_little_cool_high */
-					temp-band-3 = <4050000 7300000>,
-						      <4230000 6100000>,
-						      <4230000 5000000>,
-						      <4230000 4000000>,
-						      <4380000 3900000>,
-						      <4380000 3500000>,
-						      <4380000 3000000>,
-						      <4535000 2900000>,
-						      <4535000 2500000>,
-						      <4535000 2000000>,
-						      <4535000 1500000>,
-						      <4545000 1000000>;
-					/* strategy_temp_normal_low */
-					temp-band-4 = <4050000 7300000>,
-						      <4230000 6100000>,
-						      <4230000 5000000>,
-						      <4230000 4000000>,
-						      <4380000 3900000>,
-						      <4380000 3500000>,
-						      <4380000 3000000>,
-						      <4535000 2900000>,
-						      <4535000 2500000>,
-						      <4535000 2000000>,
-						      <4535000 1500000>,
-						      <4545000 1000000>;
-					/* strategy_temp_normal_high */
-					temp-band-5 = <4200000 6100000>,
-						      <4200000 6000000>,
-						      <4200000 5000000>,
-						      <4230000 4800000>,
-						      <4230000 4500000>,
-						      <4230000 4000000>,
-						      <4380000 3900000>,
-						      <4380000 3500000>,
-						      <4380000 3000000>,
-						      <4535000 2900000>,
-						      <4535000 2500000>,
-						      <4535000 2000000>,
-						      <4535000 1500000>,
-						      <4545000 1400000>;
-					/* strategy_temp_warm */
-					temp-band-6 = <4120000 3200000>,
-						      <4120000 3000000>,
-						      <4120000 2500000>,
-						      <4120000 2000000>,
-						      <4120000 1500000>,
-						      <4130000 1000000>;
-				};
-				/* strategy_soc_0_to_50_high, fdt.dts:25879-25885 */
-				soc-band-2 {
-					/* strategy_temp_little_cold */
-					temp-band-0 = <4510000 2000000>,
-						      <4510000 1500000>,
-						      <4520000 1000000>;
-					/* strategy_temp_cool */
-					temp-band-1 = <4535000 2500000>,
-						      <4535000 2000000>,
-						      <4535000 1500000>,
-						      <4545000 1000000>;
-					/* strategy_temp_little_cool */
-					temp-band-2 = <4150000 4000000>,
-						      <4150000 3500000>,
-						      <4150000 3000000>,
-						      <4200000 2900000>,
-						      <4535000 2500000>,
-						      <4535000 2000000>,
-						      <4535000 1500000>,
-						      <4545000 1000000>;
-					/* strategy_temp_little_cool_high */
-					temp-band-3 = <4230000 4000000>,
-						      <4380000 3900000>,
-						      <4380000 3500000>,
-						      <4380000 3000000>,
-						      <4535000 2900000>,
-						      <4535000 2500000>,
-						      <4535000 2000000>,
-						      <4535000 1500000>,
-						      <4545000 1000000>;
-					/* strategy_temp_normal_low */
-					temp-band-4 = <4050000 7300000>,
-						      <4230000 6100000>,
-						      <4230000 5000000>,
-						      <4230000 4000000>,
-						      <4380000 3900000>,
-						      <4380000 3500000>,
-						      <4380000 3000000>,
-						      <4535000 2900000>,
-						      <4535000 2500000>,
-						      <4535000 2000000>,
-						      <4535000 1500000>,
-						      <4545000 1000000>;
-					/* strategy_temp_normal_high */
-					temp-band-5 = <4200000 6100000>,
-						      <4200000 6000000>,
-						      <4200000 5000000>,
-						      <4230000 4800000>,
-						      <4230000 4500000>,
-						      <4230000 4000000>,
-						      <4380000 3900000>,
-						      <4380000 3500000>,
-						      <4380000 3000000>,
-						      <4535000 2900000>,
-						      <4535000 2500000>,
-						      <4535000 2000000>,
-						      <4535000 1500000>,
-						      <4545000 1400000>;
-					/* strategy_temp_warm */
-					temp-band-6 = <4120000 3200000>,
-						      <4120000 3000000>,
-						      <4120000 2500000>,
-						      <4120000 2000000>,
-						      <4120000 1500000>,
-						      <4130000 1000000>;
-				};
-				/* strategy_soc_50_to_75, fdt.dts:25889-25895 */
-				soc-band-3 {
-					/* strategy_temp_little_cold */
-					temp-band-0 = <4510000 1500000>,
-						      <4520000 1000000>;
-					/* strategy_temp_cool */
-					temp-band-1 = <4535000 1500000>,
-						      <4545000 1000000>;
-					/* strategy_temp_little_cool */
-					temp-band-2 = <4535000 2500000>,
-						      <4535000 2000000>,
-						      <4535000 1500000>,
-						      <4545000 1000000>;
-					/* strategy_temp_little_cool_high */
-					temp-band-3 = <4380000 3000000>,
-						      <4535000 2900000>,
-						      <4535000 2500000>,
-						      <4535000 2000000>,
-						      <4535000 1500000>,
-						      <4545000 1000000>;
-					/* strategy_temp_normal_low */
-					temp-band-4 = <4380000 3000000>,
-						      <4535000 2900000>,
-						      <4535000 2500000>,
-						      <4535000 2000000>,
-						      <4535000 1500000>,
-						      <4545000 1000000>;
-					/* strategy_temp_normal_high */
-					temp-band-5 = <4380000 3500000>,
-						      <4380000 3000000>,
-						      <4535000 2900000>,
-						      <4535000 2500000>,
-						      <4535000 2000000>,
-						      <4535000 1500000>,
-						      <4545000 1400000>;
-					/* strategy_temp_warm */
-					temp-band-6 = <4130000 1000000>;
-				};
-				/* strategy_soc_75_to_85, fdt.dts:25899-25905 */
-				soc-band-4 {
-					/* strategy_temp_little_cold */
-					temp-band-0 = <4520000 1000000>;
-					/* strategy_temp_cool */
-					temp-band-1 = <4535000 1500000>,
-						      <4545000 1000000>;
-					/* strategy_temp_little_cool */
-					temp-band-2 = <4535000 2000000>,
-						      <4535000 1500000>,
-						      <4545000 1000000>;
-					/* strategy_temp_little_cool_high */
-					temp-band-3 = <4535000 2500000>,
-						      <4535000 2000000>,
-						      <4535000 1500000>,
-						      <4545000 1000000>;
-					/* strategy_temp_normal_low */
-					temp-band-4 = <4535000 2900000>,
-						      <4535000 2500000>,
-						      <4535000 2000000>,
-						      <4535000 1500000>,
-						      <4545000 1000000>;
-					/* strategy_temp_normal_high */
-					temp-band-5 = <4380000 3000000>,
-						      <4535000 2900000>,
-						      <4535000 2500000>,
-						      <4535000 2000000>,
-						      <4535000 1500000>,
-						      <4545000 1400000>;
-					/* strategy_temp_warm */
-					temp-band-6 = <4130000 1000000>;
-				};
-				/* strategy_soc_85_to_90, fdt.dts:25909-25915 */
-				soc-band-5 {
-					/* strategy_temp_little_cold */
-					temp-band-0 = <4520000 1000000>;
-					/* strategy_temp_cool */
-					temp-band-1 = <4545000 1000000>;
-					/* strategy_temp_little_cool */
-					temp-band-2 = <4535000 1500000>,
-						      <4545000 1000000>;
-					/* strategy_temp_little_cool_high */
-					temp-band-3 = <4535000 2000000>,
-						      <4535000 1500000>,
-						      <4545000 1000000>;
-					/* strategy_temp_normal_low */
-					temp-band-4 = <4535000 2000000>,
-						      <4535000 1500000>,
-						      <4545000 1000000>;
-					/* strategy_temp_normal_high */
-					temp-band-5 = <4535000 2500000>,
-						      <4535000 2000000>,
-						      <4535000 1500000>,
-						      <4545000 1000000>;
-					/* strategy_temp_warm */
-					temp-band-6 = <4130000 1000000>;
-				};
-			};
-
-			/*
-			 * svooc_lcf_strategy, fdt.dts:25842-25854; stock reads
-			 * the shell temperature, the driver the battery's.
-			 */
-			low-current-full {
-				temp-bands = <0 50 120 160 210 380 440>;
-				temp-band-0 = <600000 4520000>, <575000 4510000>,
-					      <550000 4500000>, <525000 4490000>,
-					      <500000 4480000>;
-				temp-band-1 = <1750000 4545000>, <1700000 4540000>,
-					      <1650000 4525000>, <1550000 4515000>,
-					      <1450000 4505000>;
-				temp-band-2 = <1750000 4545000>, <1700000 4540000>,
-					      <1600000 4525000>, <1500000 4515000>,
-					      <1350000 4505000>;
-				temp-band-3 = <1950000 4545000>, <1900000 4540000>,
-					      <1800000 4525000>, <1700000 4515000>,
-					      <1550000 4505000>;
-				temp-band-4 = <1950000 4545000>, <1900000 4540000>,
-					      <1800000 4525000>, <1700000 4515000>,
-					      <1550000 4505000>;
-				temp-band-5 = <2600000 4540000>, <2400000 4510000>,
-					      <2000000 4500000>, <1500000 4490000>,
-					      <1000000 4480000>;
-			};
-
-			/* The common charge node's FFC, fdt.dts:33537-33543 */
-			fast-full-charge {
-				temp-bands = <120 210 350 440>;
-				skip-microvolt = <4485000>;
-				/* fv-mv for these bands, fdt.dts:33519-33522 */
-				restore-microvolt = <4490000 4490000 4470000>;
-				steps = <4630000 1500000 4540000 1300000>,
-					<4630000 1500000 4540000 1300000>,
-					<4630000 1500000 4540000 1300000>,
-					<4630000 1000000 4540000 900000>,
-					<4630000 1000000 4540000 900000>,
-					<4630000 1000000 4540000 900000>;
-			};
-		};
-	};
-};
-
 &pmk8550_vadc {
 	channel@44 {
 		reg = <0x44>;
@@ -2027,128 +1405,6 @@
 };
 
 /*
- * The CPS8601 stylus charger, as oplus-chg-erhai-common.dtsi:1825-1869 and
- * the live stock fdt (pencil-wireless-charger@41) describe it.
- */
-&i2c_hub_3 {
-	status = "okay";
-
-	pen-charger@41 {
-		compatible = "convenientpower,cps8601";
-		reg = <0x41>;
-
-		interrupts-extended = <&tlmm 172 IRQ_TYPE_EDGE_FALLING>;
-
-		vin-supply = <&pen_boost>;
-
-		wakeup-gpios = <&tlmm 106 GPIO_ACTIVE_HIGH>;
-		scan-gpios = <&tlmm 56 GPIO_ACTIVE_HIGH>;
-		enable-gpios = <&tlmm 105 GPIO_ACTIVE_HIGH>;
-		tx-disable-gpios = <&tlmm 107 GPIO_ACTIVE_HIGH>;
-
-		oneplus,idle-microvolt = <7000000>;
-		oneplus,charge-microvolt = <10000000>;
-
-		pinctrl-0 = <&pen_charger_default>;
-		pinctrl-names = "default";
-	};
-};
-
-&i2c_hub_4 {
-	clock-frequency = <400000>;
-
-	status = "okay";
-
-	amp_ch3: audio-codec@34 {
-		compatible = "awinic,aw88261";
-		reg = <0x34>;
-
-		sound-name-prefix = "Speaker Ch3";
-		firmware-name = "qcom/sm8750/erhai/aw88261_acf.bin";
-
-		awinic,audio-channel = <3>;
-		awinic,sync-flag;
-
-		#sound-dai-cells = <0>;
-	};
-
-	amp_ch1: audio-codec@35 {
-		compatible = "awinic,aw88261";
-		reg = <0x35>;
-
-		sound-name-prefix = "Speaker Ch1";
-		firmware-name = "qcom/sm8750/erhai/aw88261_acf.bin";
-
-		awinic,audio-channel = <1>;
-		awinic,sync-flag;
-
-		#sound-dai-cells = <0>;
-	};
-
-	amp_ch5: audio-codec@36 {
-		compatible = "awinic,aw88261";
-		reg = <0x36>;
-
-		sound-name-prefix = "Speaker Ch5";
-		firmware-name = "qcom/sm8750/erhai/aw88261_acf.bin";
-
-		awinic,audio-channel = <5>;
-		awinic,sync-flag;
-
-		#sound-dai-cells = <0>;
-	};
-};
-
-&i2c_hub_9 {
-	clock-frequency = <400000>;
-
-	status = "okay";
-
-	amp_ch0: audio-codec@34 {
-		compatible = "awinic,aw88261";
-		reg = <0x34>;
-
-		sound-name-prefix = "Speaker Ch0";
-		firmware-name = "qcom/sm8750/erhai/aw88261_acf.bin";
-
-		awinic,audio-channel = <0>;
-		awinic,sync-flag;
-
-		#sound-dai-cells = <0>;
-	};
-
-	amp_ch2: audio-codec@35 {
-		compatible = "awinic,aw88261";
-		reg = <0x35>;
-
-		sound-name-prefix = "Speaker Ch2";
-		firmware-name = "qcom/sm8750/erhai/aw88261_acf.bin";
-
-		awinic,audio-channel = <2>;
-		awinic,sync-flag;
-
-		#sound-dai-cells = <0>;
-	};
-
-	amp_ch6: audio-codec@36 {
-		compatible = "awinic,aw88261";
-		reg = <0x36>;
-
-		sound-name-prefix = "Speaker Ch6";
-		firmware-name = "qcom/sm8750/erhai/aw88261_acf.bin";
-
-		awinic,audio-channel = <6>;
-		awinic,sync-flag;
-
-		#sound-dai-cells = <0>;
-	};
-};
-
-/* hummer has no Pixelworks VPU: the AA590 is driven directly. */
-&iris {
-	status = "disabled";
-};
-
 &mdss {
 	/*
 	 * The display is handed over as the bootloader runs it, reading the
@@ -2335,21 +1591,6 @@
 };
 
 /*
- * The amplifiers lock their PLL to the bit clock when they start, before
- * the ADSP starts the I2S port, so the bit clock is requested from the
- * PRM ahead of it.
- */
-&q6apmbedai {
-	#address-cells = <1>;
-	#size-cells = <0>;
-
-	dai@12 {
-		reg = <SECONDARY_MI2S_RX>;
-		clocks = <&q6prmcc LPASS_CLK_ID_SEC_MI2S_IBIT LPASS_CLK_ATTRIBUTE_COUPLE_NO>;
-		clock-names = "bclk";
-	};
-};
-
 /* The stock kernel drives the touchscreen's chip select at 4 mA. */
 &qup_spi4_cs {
 	drive-strength = <4>;
@@ -2357,11 +1598,6 @@
 
 /* The touchscreen's bus, spi4, is on this wrapper. */
 &qupv3_1 {
-	status = "okay";
-};
-
-/* The second backlight controller's bus, i2c11, is on this wrapper. */
-&qupv3_2 {
 	status = "okay";
 };
 
@@ -2587,48 +1823,6 @@
 		bias-pull-down;
 	};
 
-	sde_err_flag_active: sde-err-flag-active-state {
-		pins = "gpio86", "gpio87";
-		function = "gpio";
-		drive-strength = <2>;
-		bias-pull-down;
-	};
-
-	sde_err_flag_suspend: sde-err-flag-suspend-state {
-		pins = "gpio86", "gpio87";
-		function = "gpio";
-		drive-strength = <2>;
-		bias-pull-down;
-	};
-
-	sde_esync0_active: sde-esync0-active-state {
-		pins = "gpio88";
-		function = "gpio";
-		drive-strength = <2>;
-		bias-pull-down;
-	};
-
-	sde_esync0_suspend: sde-esync0-suspend-state {
-		pins = "gpio88";
-		function = "gpio";
-		drive-strength = <2>;
-		bias-pull-down;
-	};
-
-	ktz8868_en_active: ktz8868-en-active-state {
-		pins = "gpio14", "gpio15", "gpio111";
-		function = "gpio";
-		drive-strength = <8>;
-		bias-pull-up;
-	};
-
-	ktz8868_en_suspend: ktz8868-en-suspend-state {
-		pins = "gpio14", "gpio15", "gpio111";
-		function = "gpio";
-		drive-strength = <8>;
-		bias-pull-down;
-	};
-
 	wcd_default: wcd-reset-n-active-state {
 		pins = "gpio101";
 		function = "gpio";
@@ -2654,112 +1848,6 @@
 		pins = "gpio161";
 		function = "gpio";
 		drive-strength = <8>;
-		bias-disable;
-	};
-
-	/*
-	 * The SC8547A's charge interrupt, as the stock pinctrl sets it
-	 * (fdt.dts charging_inter_active, pulled up).
-	 */
-	cp_main_irq_default: cp-main-irq-default-state {
-		irq-pins {
-			pins = "gpio163";
-			function = "gpio";
-			drive-strength = <2>;
-			bias-pull-up;
-			input-enable;
-		};
-	};
-
-	/*
-	 * The CPS8601's interrupt (pulled up, as the stock driver selects
-	 * it) and its control lines in their stock default states
-	 * (oplus-chg-erhai-common.dtsi, fdt.dts:6833-7058).
-	 */
-	pen_charger_default: pen-charger-default-state {
-		int-pins {
-			pins = "gpio172";
-			function = "gpio";
-			drive-strength = <2>;
-			bias-pull-up;
-		};
-
-		ctrl-pins {
-			pins = "gpio56", "gpio106", "gpio107";
-			function = "gpio";
-			drive-strength = <2>;
-			bias-pull-up;
-		};
-
-		enable-pins {
-			pins = "gpio105";
-			function = "gpio";
-			drive-strength = <2>;
-			bias-pull-down;
-		};
-	};
-
-	/*
-	 * The pogo data line: the UART transmits only through the line
-	 * driver, its TX pin is a GPIO while the port sleeps
-	 * (erhai-oplus-pogopin-kb-24924.dtsi:6-30,60-71).
-	 */
-	pogo_uart_active: pogo-uart-active-state {
-		tx-pins {
-			pins = "gpio2";
-			function = "qup2_se0";
-			drive-strength = <8>;
-			bias-disable;
-		};
-
-		rx-pins {
-			pins = "gpio3";
-			function = "qup2_se0";
-			drive-strength = <2>;
-			bias-disable;
-		};
-	};
-
-	pogo_uart_sleep: pogo-uart-sleep-state {
-		tx-pins {
-			pins = "gpio2";
-			function = "gpio";
-			drive-strength = <8>;
-			bias-disable;
-		};
-
-		rx-pins {
-			pins = "gpio3";
-			function = "qup2_se0";
-			drive-strength = <2>;
-			bias-disable;
-		};
-	};
-
-	/*
-	 * The line driver enable (gpio83, as the stock kernel leaves it) and
-	 * the attach detection, pulled up (erhai-oplus-pogopin-kb-24924.dtsi:87-99).
-	 */
-	pogo_kbd_default: pogo-kbd-default-state {
-		tx-en-pins {
-			pins = "gpio83";
-			function = "gpio";
-			drive-strength = <2>;
-			bias-pull-down;
-		};
-
-		detect-pins {
-			pins = "gpio96";
-			function = "gpio";
-			drive-strength = <2>;
-			bias-pull-up;
-		};
-	};
-
-	pogo_vcc_en: pogo-vcc-en-state {
-		pins = "gpio85";
-		function = "gpio";
-		drive-strength = <2>;
 		bias-disable;
 	};
 
@@ -2800,16 +1888,6 @@
 		bias-disable;
 	};
 
-	/*
-	 * The case's hall sensor interrupt line: an input, pulled high,
-	 * driven low while the keyboard case is closed over the tablet.
-	 */
-	lid_default: lid-default-state {
-		pins = "gpio97";
-		function = "gpio";
-		drive-strength = <2>;
-		bias-pull-up;
-	};
 };
 
 /*
@@ -2837,14 +1915,6 @@
 };
 
 /*
- * The pogo-pin keyboard cover is a tablet accessory the phone does not have.
- * Its UART would take gpio2 and gpio3, so it stays off until the pins are
- * confirmed to be free on hummer.
- */
-&uart8 {
-	status = "disabled";
-};
-
 &ufs_mem_hc {
 	reset-gpios = <&tlmm 215 GPIO_ACTIVE_LOW>;
 
