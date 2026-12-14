@@ -1237,15 +1237,18 @@
 };
 
 &i2c_master_hub_0 {
-	/*
-	 * The I2C "hub" QUP at 0x9c0000 carries the tablet's backlight
-	 * controller and this phone's charger and gauge buses. Its wrapper
-	 * comes up without the QUP AHB clock here and geni_i2c_init aborts
-	 * with a synchronous external abort (seen 2026-12-14), so keep the
-	 * whole block off until that is understood: nothing the first
-	 * milestone needs is on it.
-	 */
-	status = "disabled";
+	status = "okay";
+};
+
+/* The charger's interrupt line on TLMM gpio163. */
+&tlmm {
+	charging_inter_active: charging-inter-active-state {
+		pins = "gpio163";
+		function = "gpio";
+		bias-pull-up;
+		drive-strength = <2>;
+		input-enable;
+	};
 };
 
 /*
@@ -1268,7 +1271,7 @@
 		 * driver parks it in TYPEC_STATE_SAFE, which disconnects USB.
 		 * Revisit when the ADSP firmware is packaged.
 		 */
-		status = "disabled";
+		status = "okay";
 
 		vdd-supply = <&vreg_l15b_1p8>;
 		reset-gpios = <&tlmm 101 GPIO_ACTIVE_LOW>;
@@ -1341,20 +1344,35 @@
 	};
 };
 
-/*
- * The EU units carry a TI BQ27Z561 pack gauge on hub i2c1
- * (oplus-chg-pack-gauge.dtsi, stock gauge-id 2); the bootloader picks the
- * stock overlay by that id, so here the charger driver probes the address
- * and enables the node only on units where the gauge answers.
- */
+/* The TI BQ27541 pack gauge on hub i2c1 (stock bq27541-battery@55). */
 &i2c_hub_1 {
 	clock-frequency = <100000>;
 	status = "okay";
 
 	fuel_gauge: fuel-gauge@55 {
-		compatible = "ti,bq27z561";
+		compatible = "ti,bq27541";
 		reg = <0x55>;
-		status = "fail-needs-probe";
+	};
+};
+
+/*
+ * The SC8517 charger and SuperVOOC PHY on hub i2c8 (address 0x69).
+ * The connector's D+/D- reach its PHY through the WCD939x USBSS D+/D- mux
+ * (state 1 routes them to the charger).
+ */
+&i2c_hub_8 {
+	status = "okay";
+
+	charger@69 {
+		compatible = "southchip,sc8517";
+		reg = <0x69>;
+
+		interrupts-extended = <&tlmm 163 IRQ_TYPE_EDGE_FALLING>;
+		fuel-gauge = <&fuel_gauge>;
+		mux-states = <&wcd_usbss 1>;
+
+		pinctrl-names = "default";
+		pinctrl-0 = <&charging_inter_active>;
 	};
 };
 
@@ -1508,6 +1526,13 @@
 		compatible = "pci17cb,110e";
 		reg = <0x10000 0x0 0x0 0x0 0x0>;
 
+		/*
+		 * The WCN7860 firmware crashed into RDDM right after the
+		 * interface was created when the chip came up in DBS mode;
+		 * run it on one MAC as the Pad 4 does.
+		 */
+		qcom,no-dbs;
+
 		vddrfacmn-supply = <&vreg_pmu_rfa_cmn>;
 		vddaon-supply = <&vreg_pmu_aon_0p59>;
 		vddwlcx-supply = <&vreg_pmu_wlcx_0p8>;
@@ -1616,6 +1641,11 @@
 
 /* The touchscreen's bus, spi4, is on this wrapper. */
 &qupv3_1 {
+	status = "okay";
+};
+
+/* The WCN7860 Bluetooth UART (uart14, QUPv3 SE6) lives on QUPv3 2. */
+&qupv3_2 {
 	status = "okay";
 };
 

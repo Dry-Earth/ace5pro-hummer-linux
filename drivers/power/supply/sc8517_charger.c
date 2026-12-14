@@ -13,6 +13,7 @@
 #include <linux/i2c.h>
 #include <linux/interrupt.h>
 #include <linux/module.h>
+#include <linux/mux/consumer.h>
 #include <linux/mutex.h>
 #include <linux/pm_wakeup.h>
 #include <linux/power_supply.h>
@@ -72,6 +73,7 @@ struct sc8517 {
 	struct regmap *regmap;
 	struct gpio_desc *switch_ctrl;
 	struct gpio_desc *vphy_switch;
+	struct mux_state *dpdm;
 	struct power_supply *gauge;
 	struct power_supply *input;
 	struct power_supply *psy;
@@ -151,6 +153,30 @@ static int sc8517_predata(struct sc8517 *sc, u16 value)
 	return regmap_bulk_write(sc->regmap, SC8517_PREDATA, data, sizeof(data));
 }
 
+/*
+ * Route the connector's D+/D- to the adapter PHY. Some boards do this with
+ * two GPIO switches; this one hands the pair to the WCD939x USBSS D+/D-
+ * mux, so the charger node names that mux with mux-states instead.
+ */
+static int sc8517_route_select(struct sc8517 *sc)
+{
+	if (sc->dpdm)
+		return mux_state_try_select(sc->dpdm);
+	gpiod_set_value_cansleep(sc->switch_ctrl, 1);
+	gpiod_set_value_cansleep(sc->vphy_switch, 1);
+	return 0;
+}
+
+static void sc8517_route_release(struct sc8517 *sc)
+{
+	if (sc->dpdm) {
+		mux_state_deselect(sc->dpdm);
+		return;
+	}
+	gpiod_set_value_cansleep(sc->switch_ctrl, 0);
+	gpiod_set_value_cansleep(sc->vphy_switch, 0);
+}
+
 /* Caller holds lock. Restore the buck input outside lock: GLINK can sleep. */
 static void sc8517_stop(struct sc8517 *sc)
 {
@@ -166,8 +192,7 @@ static void sc8517_stop(struct sc8517 *sc)
 	/* Leave the hardware watchdog armed if opening the MOS failed. */
 	if (!ret)
 		regmap_write(sc->regmap, SC8517_WATCHDOG, 0x06);
-	gpiod_set_value_cansleep(sc->switch_ctrl, 0);
-	gpiod_set_value_cansleep(sc->vphy_switch, 0);
+	sc8517_route_release(sc);
 	sc->running = false;
 	sc->enabled = false;
 	sc->retry_at = jiffies + msecs_to_jiffies(SC8517_RETRY_MS);
@@ -223,8 +248,13 @@ static int sc8517_start(struct sc8517 *sc)
 	ret = sc8517_predata(sc, 0);
 	if (ret)
 		return ret;
-	gpiod_set_value_cansleep(sc->switch_ctrl, 1);
-	gpiod_set_value_cansleep(sc->vphy_switch, 1);
+	ret = sc8517_route_select(sc);
+	if (ret) {
+		sc8517_route_release(sc);
+		sc->running = false;
+		pm_relax(sc->dev);
+		return ret;
+	}
 	msleep(50);
 	ret = regmap_multi_reg_write(sc->regmap, handshake, ARRAY_SIZE(handshake));
 	if (!ret)
@@ -724,12 +754,17 @@ static int sc8517_probe(struct i2c_client *client)
 	ret = devm_add_action_or_reset(dev, sc8517_put_input, sc->input);
 	if (ret)
 		return ret;
-	sc->switch_ctrl = devm_gpiod_get(dev, "switch-ctrl", GPIOD_OUT_LOW);
-	if (IS_ERR(sc->switch_ctrl))
-		return dev_err_probe(dev, PTR_ERR(sc->switch_ctrl), "Cannot get path switch\n");
-	sc->vphy_switch = devm_gpiod_get(dev, "vphy-switch", GPIOD_OUT_LOW);
-	if (IS_ERR(sc->vphy_switch))
-		return dev_err_probe(dev, PTR_ERR(sc->vphy_switch), "Cannot get PHY switch\n");
+	sc->dpdm = devm_mux_state_get_optional(dev, NULL);
+	if (IS_ERR(sc->dpdm))
+		return dev_err_probe(dev, PTR_ERR(sc->dpdm), "Cannot get the D+/D- mux\n");
+	if (!sc->dpdm) {
+		sc->switch_ctrl = devm_gpiod_get(dev, "switch-ctrl", GPIOD_OUT_LOW);
+		if (IS_ERR(sc->switch_ctrl))
+			return dev_err_probe(dev, PTR_ERR(sc->switch_ctrl), "Cannot get path switch\n");
+		sc->vphy_switch = devm_gpiod_get(dev, "vphy-switch", GPIOD_OUT_LOW);
+		if (IS_ERR(sc->vphy_switch))
+			return dev_err_probe(dev, PTR_ERR(sc->vphy_switch), "Cannot get PHY switch\n");
+	}
 	sc->regmap = devm_regmap_init_i2c(client, &regmap_config);
 	if (IS_ERR(sc->regmap))
 		return PTR_ERR(sc->regmap);
