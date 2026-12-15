@@ -553,16 +553,12 @@
 	};
 
 	/*
-	 * The thermistor on the battery connector (BTB), the cell's own
-	 * temperature sense line, as the stock charge controller reads it
-	 * (AMUX2 BAT2, 100K pull-up).
+	 * The battery-connector thermistor sensor node that erhai carries is
+	 * left out: the PMK8550 channel it reads (0x74c) returns zero on
+	 * hummer, which made thermal_zone53 trip its 68 C critical limit on a
+	 * -40.96 C reading and hard-reset the phone. The fuel gauge's own zone
+	 * (bq27541-0) reports the real battery temperature.
 	 */
-	batt_temp: thermal-sensor-batt {
-		compatible = "generic-adc-thermal";
-		#thermal-sensor-cells = <0>;
-		io-channels = <&pmk8550_vadc 0x74c>;
-		io-channel-names = "sensor-channel";
-	};
 
 	/* The XO thermistor beside the SoC (stock sys-therm-0). */
 	xo_temp: thermal-sensor-xo {
@@ -1215,7 +1211,13 @@
 
 		power-domains = <&camcc CAM_CC_TITAN_TOP_GDSC>;
 
-		reset-gpios = <&pm8550ve_g_gpios 5 GPIO_ACTIVE_LOW>;
+		/*
+		 * Stock's active state for this line is output-low
+		 * (cam_sensor_active_rst_2m), and the mainline gc02m1
+		 * driver releases reset by driving the descriptor to 0, so
+		 * the line must not be flagged active-low.
+		 */
+		reset-gpios = <&pm8550ve_g_gpios 5 GPIO_ACTIVE_HIGH>;
 
 		avdd-supply = <&vreg_l4m_2p8>;
 		dovdd-supply = <&vreg_l5m_1p8>;
