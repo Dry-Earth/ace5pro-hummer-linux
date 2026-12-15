@@ -941,18 +941,11 @@
 		qcom,pmic-id = "d";
 
 		/* The stock Wi-Fi driver asks 876-1036 mV of the WCN's AON rail. */
-		/*
-		 * The WCN7860's supplies are shared by Bluetooth and Wi-Fi.
-		 * Keep them on: the Bluetooth setup calls pwrseq_disable()
-		 * when its own firmware download fails, which otherwise
-		 * switches these rails off underneath a running ath12k.
-		 */
 		vreg_s4d_0p85: smps4 {
 			regulator-name = "vreg_s4d_0p85";
 			regulator-min-microvolt = <876000>;
 			regulator-max-microvolt = <1036000>;
 			regulator-initial-mode = <RPMH_REGULATOR_MODE_AUTO>;
-			regulator-always-on;
 		};
 
 		vreg_l1d_1p2: ldo1 {
@@ -980,7 +973,6 @@
 			regulator-min-microvolt = <876000>;
 			regulator-max-microvolt = <1000000>;
 			regulator-initial-mode = <RPMH_REGULATOR_MODE_AUTO>;
-			regulator-always-on;
 		};
 
 		vreg_l1f_0p88: ldo1 {
@@ -1020,7 +1012,6 @@
 			regulator-min-microvolt = <1856000>;
 			regulator-max-microvolt = <2000000>;
 			regulator-initial-mode = <RPMH_REGULATOR_MODE_LPM>;
-			regulator-always-on;
 		};
 
 		vreg_l3g_1p2: ldo3 {
@@ -1041,7 +1032,6 @@
 			regulator-min-microvolt = <1312000>;
 			regulator-max-microvolt = <1340000>;
 			regulator-initial-mode = <RPMH_REGULATOR_MODE_AUTO>;
-			regulator-always-on;
 		};
 
 		/* Rear camera core rail */
@@ -1224,11 +1214,11 @@
 		power-domains = <&camcc CAM_CC_TITAN_TOP_GDSC>;
 
 		/*
-		 * Diagnostic: the line is left to the pinctrl default state
-		 * (output-high = reset released, as on the ivan GC02M1), so
-		 * that the chip stays powered and answering while userspace
-		 * probes the bus; both polarities driven by the driver gave
-		 * -ENXIO.
+		 * Diagnostic: the reset line is left to the pinctrl default
+		 * state (output-high = reset released, as on the ivan
+		 * GC02M1) so the chip stays powered and answering while
+		 * userspace probes the bus; the driver driving it either
+		 * polarity gave -ENXIO, and L4M is kept on below.
 		 */
 		avdd-supply = <&vreg_l4m_2p8>;
 		dovdd-supply = <&vreg_l5m_1p8>;
