@@ -1096,17 +1096,18 @@
 		qcom,pmic-id = "m";
 
 		/* Camera supplies (stock PM8010M LDO1-LDO7). */
-		vreg_l1m_1p05: ldo1 {
-			regulator-name = "vreg_l1m_1p05";
-			regulator-min-microvolt = <1050000>;
-			regulator-max-microvolt = <1050000>;
+		/* 8 mV steps from 528 mV: 1056 mV and 1104 mV are the exact steps. */
+		vreg_l1m_1p056: ldo1 {
+			regulator-name = "vreg_l1m_1p056";
+			regulator-min-microvolt = <1056000>;
+			regulator-max-microvolt = <1056000>;
 			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
 		};
 
-		vreg_l2m_1p1: ldo2 {
-			regulator-name = "vreg_l2m_1p1";
-			regulator-min-microvolt = <1100000>;
-			regulator-max-microvolt = <1100000>;
+		vreg_l2m_1p104: ldo2 {
+			regulator-name = "vreg_l2m_1p104";
+			regulator-min-microvolt = <1104000>;
+			regulator-max-microvolt = <1104000>;
 			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
 		};
 
@@ -1233,7 +1234,7 @@
 		dovdd-supply = <&vreg_l5m_1p8>;
 		avdd-supply = <&vreg_l3m_2p8>;
 		avdd1p8-supply = <&vreg_l6m_1p8>;
-		dvdd-supply = <&vreg_l2m_1p1>;
+		dvdd-supply = <&vreg_l2m_1p104>;
 
 		orientation = <1>;
 		rotation = <0>;
