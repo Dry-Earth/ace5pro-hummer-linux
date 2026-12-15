@@ -40,7 +40,6 @@
 	 */
 	aliases {
 		/*
-		/*
 		 * The i2c buses this phone uses that have a mainline driver: the
 		 * WCD939x mux (i2c3), the front camera (i2c9), its CCI bus and the
 		 * pack gauge (i2c_hub_1, on the hub QUP).
@@ -1962,6 +1961,17 @@
 			reg = <0xa00>;
 			interrupts = <0x6 0xa 0x0 IRQ_TYPE_EDGE_BOTH>;
 			#thermal-sensor-cells = <0>;
+		};
+
+		/* GPIO 5 is the 2 MP macro's reset line. */
+		pm8550ve_g_gpios: gpio@8800 {
+			compatible = "qcom,pm8550ve-gpio", "qcom,spmi-gpio";
+			reg = <0x8800>;
+			gpio-controller;
+			gpio-ranges = <&pm8550ve_g_gpios 0 0 8>;
+			#gpio-cells = <2>;
+			interrupt-controller;
+			#interrupt-cells = <2>;
 		};
 	};
 

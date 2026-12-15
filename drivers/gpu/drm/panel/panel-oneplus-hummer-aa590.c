@@ -18,6 +18,9 @@
 #include <linux/regulator/consumer.h>
 #include <linux/string.h>
 #include <linux/fp_illumination.h>
+#include <linux/kref.h>
+#include <linux/miscdevice.h>
+#include <linux/mutex.h>
 #include <linux/sysfs.h>
 
 #include <video/mipi_display.h>
