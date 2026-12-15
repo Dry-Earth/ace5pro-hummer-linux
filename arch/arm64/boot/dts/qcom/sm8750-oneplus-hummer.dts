@@ -685,42 +685,14 @@
 		};
 
 		/*
-		 * The battery temperature, as the stock firmware tracks it
-		 * (svooc_mos_btb_usr): the user_space governor hands the
-		 * readings to the thermal HAL and the single passive trip
-		 * is a 125 C sentinel. The stock node's wake-capable-sensor
-		 * flag is omitted: the IIO-backed generic-adc-thermal
-		 * sensor does not implement it. Unlike stock it is polled,
-		 * for a shutdown at the Android default battery limit of
-		 * 68 C (config_shutdownBatteryTemperature) that does not
-		 * rely on userspace.
+		 * The stock batt-thermal zone is deliberately left out. Its
+		 * ADC-backed sensor (batt_temp, PMK8550 channel 0x74c) reads
+		 * 0 and the zone then reports -40.96 C, which the 68 C
+		 * critical trip turns into a "HARDWARE PROTECTION shutdown
+		 * (Temperature too high)" and a reboot a couple of minutes
+		 * into every boot. The fuel gauge's own zone (bq27541-0)
+		 * reports the real battery temperature to userspace instead.
 		 */
-		batt-thermal {
-			polling-delay-passive = <0>;
-			polling-delay = <5000>;
-			thermal-governor = "user_space";
-			thermal-sensors = <&batt_temp>;
-
-			trips {
-				batt_sentinel: trip-125 {
-					temperature = <125000>;
-					hysteresis = <1000>;
-					type = "passive";
-				};
-
-				batt-hot {
-					temperature = <60000>;
-					hysteresis = <2000>;
-					type = "hot";
-				};
-
-				batt-critical {
-					temperature = <68000>;
-					hysteresis = <0>;
-					type = "critical";
-				};
-			};
-		};
 
 		/*
 		 * Stock sys-therm-0: the CPUs, the GPU and the DSPs are
@@ -1573,28 +1545,23 @@
 };
 
 /*
- * The alert slider on hub i2c9 (i2c@9a4000): an AKM AK09970 hall sensor at
- * 0x10 on the 1.8 V rail, its interrupt on TLMM gpio97. Stock drives it
- * through oplus,dhall-ak09970 and maps the field onto the three positions.
+ * The alert slider on hub i2c9 (i2c@9a4000): an AKM hall sensor at 0x10
+ * on the 1.8 V rail (the chip answers with ID 0x48:0xC1, an AK09973D; the
+ * stock DT calls it "oplus,dhall-ak09970"). Its interrupt on TLMM gpio97
+ * is not wired into the driver: the sensor is polled with single-shot
+ * measurements, which the measured noise (a few counts) makes plenty.
+ * The driver thresholds live in drivers/input/misc/oplus-dhall.c: HX is
+ * about +9100 at the top detent, +330 in the middle and -9490 at the
+ * bottom.
  */
 &i2c_hub_9 {
 	status = "okay";
 
 	magnetometer@10 {
-		compatible = "magnachip,ak09970";
+		compatible = "oplus,dhall-ak09970";
 		reg = <0x10>;
 
-		vdd-supply = <&vreg_l1b_1p8>;
-		interrupts-extended = <&tlmm 97 IRQ_TYPE_EDGE_FALLING>;
-
-		pinctrl-names = "default";
-		pinctrl-0 = <&hall_interrupt_input>;
-
-		/* Stock's position thresholds (interf_*_tolen). */
-		oplus,position-thresholds = <3700 3700 3000 3000
-					     3000 3000 3000 3000
-					     3000 3000 3700 3700>;
-		oplus,judge-thresholds = <4000 2000>;
+		vcc_1v8-supply = <&vreg_l1b_1p8>;
 	};
 };
 

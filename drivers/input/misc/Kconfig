@@ -1105,3 +1105,11 @@ config INPUT_DRV2624
 	select REGMAP_I2C
 	help
 	  Say Y here to enable the TI DRV2624 haptic driver (RTP mode).
+
+config INPUT_OPLUS_DHALL
+	tristate "OnePlus alert slider hall sensor (AK09973D)"
+	depends on I2C
+	help
+	  Input driver for the AKM hall sensor used as the three-state alert
+	  slider on OnePlus phones (stock "oplus,dhall-ak09970"). Reports the
+	  three detents as KEY_F1 (up), KEY_F2 (middle) and KEY_F3 (down).
