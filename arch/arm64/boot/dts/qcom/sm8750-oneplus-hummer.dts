@@ -1758,6 +1758,14 @@
 	status = "okay";
 };
 
+/* The modem (MPSS) and its device tree come from the modem partition image/. */
+&remoteproc_mpss {
+	firmware-name = "qcom/sm8750/oneplus/hummer/modem.mdt",
+			"qcom/sm8750/oneplus/hummer/modem_dtb.mdt";
+
+	status = "okay";
+};
+
 &remoteproc_adsp {
 	firmware-name = "qcom/sm8750/oneplus/hummer/adsp.mdt",
 			"qcom/sm8750/oneplus/hummer/adsp_dtb.mdt";
