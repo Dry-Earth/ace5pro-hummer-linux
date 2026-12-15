@@ -17,6 +17,7 @@
 #include <linux/property.h>
 #include <linux/regulator/consumer.h>
 #include <linux/string.h>
+#include <linux/fp_illumination.h>
 #include <linux/sysfs.h>
 
 #include <video/mipi_display.h>
@@ -31,6 +32,8 @@
 #include <drm/drm_panel.h>
 #include <drm/drm_probe_helper.h>
 
+struct panel_hummer_aa590_fp;
+
 struct panel_hummer_aa590 {
 	struct drm_panel panel;
 	struct mipi_dsi_device *dsi;
@@ -38,8 +41,10 @@ struct panel_hummer_aa590 {
 	struct regulator_bulk_data supplies[3];
 	struct gpio_desc *reset_gpio;
 	struct drm_connector *connector;
+	struct panel_hummer_aa590_fp *fp;
 	int hbm_mode;
 	bool hdr_enabled;
+	bool panel_on;
 	u32 hdr_peak_brightness;
 };
 
@@ -1371,6 +1376,8 @@ static int panel_hummer_aa590_prepare(struct drm_panel *panel)
 
 	msleep(28); /* TODO: Is this panel-dependent? */
 
+	ctx->panel_on = true;
+
 	return 0;
 }
 
@@ -1379,6 +1386,8 @@ static int panel_hummer_aa590_unprepare(struct drm_panel *panel)
 	struct panel_hummer_aa590 *ctx = to_panel_hummer_aa590(panel);
 	struct device *dev = &ctx->dsi->dev;
 	int ret;
+
+	ctx->panel_on = false;
 
 	ret = panel_hummer_aa590_off(ctx);
 	if (ret < 0)
@@ -1587,6 +1596,224 @@ static int panel_hummer_aa590_hbm_set(
 	return ret;
 }
 
+/*
+ * /dev/fp_illumination: the JIIOV JV0307 sensor under the panel needs light
+ * while a finger is down. The AA590 has no vendor local-HBM window, so the
+ * brightest HBM band (0x51 0x10ed, mode 2 above) is the capture light:
+ * enable raises HBM to max, release drops back to the vendor hbm-off batch
+ * and re-applies the user's brightness.
+ */
+#define AA590_FP_TIMEOUT_MS	10000
+
+struct panel_hummer_aa590_fp {
+	struct kref refs;
+	struct mutex lock;
+	struct miscdevice misc;
+	struct delayed_work timeout;
+	struct panel_hummer_aa590 *ctx;
+	bool opened;
+	bool active;
+	bool registered;
+};
+
+static int aa590_fp_on_locked(struct panel_hummer_aa590_fp *fp)
+{
+	int ret;
+
+	if (fp->active)
+		return 0;
+
+	ret = panel_hummer_aa590_hbm_set(fp->ctx, 2);
+	if (ret)
+		return ret;
+
+	fp->active = true;
+	schedule_delayed_work(&fp->timeout,
+			      msecs_to_jiffies(AA590_FP_TIMEOUT_MS));
+	return 0;
+}
+
+static int aa590_fp_off_locked(struct panel_hummer_aa590_fp *fp)
+{
+	int ret;
+
+	if (!fp->active)
+		return 0;
+
+	cancel_delayed_work(&fp->timeout);
+	fp->active = false;
+
+	ret = panel_hummer_aa590_hbm_set(fp->ctx, 0);
+	if (!ret && fp->ctx->panel.backlight)
+		ret = panel_hummer_aa590_bl_update_status(
+			fp->ctx->panel.backlight);
+
+	return ret;
+}
+
+static void aa590_fp_timeout(struct work_struct *work)
+{
+	struct panel_hummer_aa590_fp *fp =
+		container_of(to_delayed_work(work),
+			     struct panel_hummer_aa590_fp, timeout);
+
+	mutex_lock(&fp->lock);
+	aa590_fp_off_locked(fp);
+	mutex_unlock(&fp->lock);
+}
+
+static void aa590_fp_free(struct kref *refs)
+{
+	struct panel_hummer_aa590_fp *fp =
+		container_of(refs, struct panel_hummer_aa590_fp, refs);
+
+	mutex_destroy(&fp->lock);
+	kfree(fp);
+}
+
+static int aa590_fp_open(struct inode *inode, struct file *file)
+{
+	struct panel_hummer_aa590_fp *fp =
+		container_of(file->private_data, struct panel_hummer_aa590_fp,
+			     misc);
+	int ret = 0;
+
+	mutex_lock(&fp->lock);
+	if (!fp->ctx)
+		ret = -ENODEV;
+	else if (fp->opened || fp->active)
+		ret = -EBUSY;
+	else {
+		fp->opened = true;
+		kref_get(&fp->refs);
+		file->private_data = fp;
+	}
+	mutex_unlock(&fp->lock);
+
+	return ret ?: nonseekable_open(inode, file);
+}
+
+static int aa590_fp_release(struct inode *inode, struct file *file)
+{
+	struct panel_hummer_aa590_fp *fp = file->private_data;
+
+	mutex_lock(&fp->lock);
+	aa590_fp_off_locked(fp);
+	fp->opened = false;
+	mutex_unlock(&fp->lock);
+	kref_put(&fp->refs, aa590_fp_free);
+
+	return 0;
+}
+
+static long aa590_fp_ioctl(struct file *file, unsigned int cmd,
+			   unsigned long arg)
+{
+	struct panel_hummer_aa590_fp *fp = file->private_data;
+	struct fp_illumination_info info = {
+		.version = 1,
+		.panel_width = 1264,
+		.panel_height = 2780,
+		.max_duration_ms = AA590_FP_TIMEOUT_MS,
+		.compatible = "oneplus,hummer-aa590",
+	};
+	u32 on;
+	int ret = 0;
+
+	mutex_lock(&fp->lock);
+	if (!fp->ctx) {
+		ret = -ENODEV;
+		goto out;
+	}
+
+	switch (cmd) {
+	case FP_ILLUMINATION_GET_INFO:
+		info.enabled = fp->active;
+		info.panel_on = fp->ctx->panel_on;
+		if (copy_to_user((void __user *)arg, &info, sizeof(info)))
+			ret = -EFAULT;
+		break;
+	case FP_ILLUMINATION_SET:
+		if (copy_from_user(&on, (void __user *)arg, sizeof(on)))
+			ret = -EFAULT;
+		else if (on > 1)
+			ret = -EINVAL;
+		else
+			ret = on ? aa590_fp_on_locked(fp) :
+				   aa590_fp_off_locked(fp);
+		break;
+	default:
+		ret = -ENOTTY;
+		break;
+	}
+
+out:
+	mutex_unlock(&fp->lock);
+	return ret;
+}
+
+static const struct file_operations aa590_fp_fops = {
+	.owner = THIS_MODULE,
+	.open = aa590_fp_open,
+	.release = aa590_fp_release,
+	.unlocked_ioctl = aa590_fp_ioctl,
+	.compat_ioctl = compat_ptr_ioctl,
+};
+
+static void aa590_fp_stop(struct panel_hummer_aa590_fp *fp)
+{
+	mutex_lock(&fp->lock);
+	aa590_fp_off_locked(fp);
+	fp->ctx = NULL;
+	mutex_unlock(&fp->lock);
+
+	if (fp->registered) {
+		misc_deregister(&fp->misc);
+		fp->registered = false;
+	}
+	cancel_delayed_work_sync(&fp->timeout);
+}
+
+static void aa590_fp_destroy(void *data)
+{
+	struct panel_hummer_aa590_fp *fp = data;
+
+	aa590_fp_stop(fp);
+	kref_put(&fp->refs, aa590_fp_free);
+}
+
+static int aa590_fp_init(struct panel_hummer_aa590 *ctx)
+{
+	struct panel_hummer_aa590_fp *fp;
+	int ret;
+
+	fp = kzalloc_obj(*fp);
+	if (!fp)
+		return -ENOMEM;
+
+	kref_init(&fp->refs);
+	mutex_init(&fp->lock);
+	INIT_DELAYED_WORK(&fp->timeout, aa590_fp_timeout);
+	fp->ctx = ctx;
+	fp->misc = (struct miscdevice) {
+		.minor = MISC_DYNAMIC_MINOR,
+		.name = "fp_illumination",
+		.fops = &aa590_fp_fops,
+		.parent = &ctx->dsi->dev,
+		.mode = 0600,
+	};
+
+	ret = misc_register(&fp->misc);
+	if (ret) {
+		kref_put(&fp->refs, aa590_fp_free);
+		return ret;
+	}
+	fp->registered = true;
+	ctx->fp = fp;
+
+	return devm_add_action_or_reset(&ctx->dsi->dev, aa590_fp_destroy, fp);
+}
+
 static ssize_t hbm_show(struct device *dev, struct device_attribute *attr,
 			char *buf)
 {
@@ -1674,6 +1901,11 @@ static int panel_hummer_aa590_probe(struct mipi_dsi_device *dsi)
 	if (IS_ERR(ctx->panel.backlight))
 		return dev_err_probe(dev, PTR_ERR(ctx->panel.backlight),
 				     "Failed to create backlight\n");
+
+	ret = aa590_fp_init(ctx);
+	if (ret)
+		return dev_err_probe(dev, ret,
+				     "Failed to register fingerprint illumination\n");
 
 	drm_panel_add(&ctx->panel);
 

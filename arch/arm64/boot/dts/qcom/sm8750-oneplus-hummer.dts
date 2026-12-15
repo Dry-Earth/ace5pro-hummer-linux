@@ -866,6 +866,14 @@
 			regulator-max-microvolt = <4000000>;
 		};
 
+		/* The alert slider hall sensor's 1.8 V rail (stock L1B). */
+		vreg_l1b_1p8: ldo1 {
+			regulator-name = "vreg_l1b_1p8";
+			regulator-min-microvolt = <1800000>;
+			regulator-max-microvolt = <1800000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+		};
+
 		/*
 		 * The camera I/O rail is also the panel's touch I/O (tvdd)
 		 * rail on stock: keep it on, so that a camera powering down
@@ -1213,6 +1221,42 @@
 			};
 		};
 	};
+
+	/*
+	 * 2 MP macro: GalaxyCore GC02M1 on the same CCI0 master 0 bus, into
+	 * CSIPHY3 on one D-PHY lane. Its reset is PM8550VE-G GPIO 5, its
+	 * clock MCLK3, and it takes only the 2.8 V analogue and 1.8 V I/O
+	 * rails (stock qcom,cam-sensor2: cam_vana L4M, cam_vio L5M).
+	 */
+	camera@37 {
+		compatible = "galaxycore,gc02m1";
+		reg = <0x37>;
+
+		clocks = <&cambistmclkcc CAM_BIST_MCLK_CC_MCLK3_CLK>;
+		assigned-clocks = <&cambistmclkcc CAM_BIST_MCLK_CC_MCLK3_CLK>;
+		assigned-clock-rates = <19200000>;
+
+		power-domains = <&camcc CAM_CC_TITAN_TOP_GDSC>;
+
+		reset-gpios = <&pm8550ve_g_gpios 5 GPIO_ACTIVE_LOW>;
+
+		avdd-supply = <&vreg_l4m_2p8>;
+		dovdd-supply = <&vreg_l5m_1p8>;
+
+		orientation = <1>;
+		rotation = <0>;
+
+		pinctrl-0 = <&cam3_default>;
+		pinctrl-names = "default";
+
+		port {
+			cam_macro_ep: endpoint {
+				data-lanes = <1>;
+				link-frequencies = /bits/ 64 <336000000>;
+				remote-endpoint = <&csiphy3_in_ep>;
+			};
+		};
+	};
 };
 
 /* Main: Sony IMX906 on CCI0 master 1 into CSIPHY5 (C-PHY, three trios). */
@@ -1309,6 +1353,36 @@
 	};
 };
 
+/* The 2 MP macro's CSIPHY3, one D-PHY lane. */
+&csiphy3 {
+	vdda-0p9-supply = <&vreg_l1f_0p88>;
+	vdda-1p2-supply = <&vreg_l3g_1p2>;
+
+	status = "okay";
+};
+
+&csiphy3_in_port {
+	csiphy3_in_ep: endpoint {
+		bus-type = <MEDIA_BUS_TYPE_CSI2_DPHY>;
+		clock-lanes = <0>;
+		data-lanes = <1>;
+		remote-endpoint = <&cam_macro_ep>;
+	};
+};
+
+&csiphy3_out_port {
+	csiphy3_out_ep: endpoint {
+		remote-endpoint = <&camss_csiphy3_inep>;
+	};
+};
+
+&camss_csiphy3_in_port {
+	camss_csiphy3_inep: endpoint {
+		data-lanes = <1>;
+		remote-endpoint = <&csiphy3_out_ep>;
+	};
+};
+
 &csiphy5 {
 	vdda-0p9-supply = <&vreg_l1f_0p88>;
 	vdda-1p2-supply = <&vreg_l3g_1p2>;
@@ -1393,6 +1467,14 @@
 		drive-strength = <2>;
 		bias-disable;
 		output-low;
+	};
+
+	/* The alert slider's hall sensor interrupt (stock hall_interrupt_input). */
+	hall_interrupt_input: hall-interrupt-input-state {
+		pins = "gpio97";
+		function = "gpio";
+		bias-pull-up;
+		input-enable;
 	};
 };
 
@@ -1482,6 +1564,32 @@
 
 		pinctrl-names = "default";
 		pinctrl-0 = <&charging_inter_active>;
+	};
+};
+
+/*
+ * The alert slider on hub i2c9 (i2c@9a4000): an AKM AK09970 hall sensor at
+ * 0x10 on the 1.8 V rail, its interrupt on TLMM gpio97. Stock drives it
+ * through oplus,dhall-ak09970 and maps the field onto the three positions.
+ */
+&i2c_hub_9 {
+	status = "okay";
+
+	magnetometer@10 {
+		compatible = "magnachip,ak09970";
+		reg = <0x10>;
+
+		vdd-supply = <&vreg_l1b_1p8>;
+		interrupts-extended = <&tlmm 97 IRQ_TYPE_EDGE_FALLING>;
+
+		pinctrl-names = "default";
+		pinctrl-0 = <&hall_interrupt_input>;
+
+		/* Stock's position thresholds (interf_*_tolen). */
+		oplus,position-thresholds = <3700 3700 3000 3000
+					     3000 3000 3000 3000
+					     3000 3000 3700 3700>;
+		oplus,judge-thresholds = <4000 2000>;
 	};
 };
 
