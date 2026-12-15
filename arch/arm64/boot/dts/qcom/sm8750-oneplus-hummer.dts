@@ -1223,7 +1223,7 @@
 		orientation = <1>;
 		rotation = <0>;
 
-		pinctrl-0 = <&cam3_default>;
+		pinctrl-0 = <&cam3_default>, <&cam_macro_reset_default>;
 		pinctrl-names = "default";
 
 		port {
@@ -1941,7 +1941,7 @@
 			compatible = "qcom,pm8550ve-gpio", "qcom,spmi-gpio";
 			reg = <0x8800>;
 			gpio-controller;
-			gpio-ranges = <&pm8550ve_g_gpios 0 0 8>;
+			gpio-ranges = <&pm8550ve_g_gpios 0 0 6>;
 			#gpio-cells = <2>;
 			interrupt-controller;
 			#interrupt-cells = <2>;
@@ -1991,6 +1991,19 @@
 
 &pm8550ve_i_gpios {
 	cam_rear_reset_default: cam-rear-reset-default-state {
+		pins = "gpio5";
+		function = "normal";
+		input-disable;
+		output-enable;
+		output-low;
+		bias-disable;
+		power-source = <1>;
+	};
+};
+
+/* The 2 MP macro's reset line (PM8550VE-G GPIO 5), same setup as the main. */
+&pm8550ve_g_gpios {
+	cam_macro_reset_default: cam-macro-reset-default-state {
 		pins = "gpio5";
 		function = "normal";
 		input-disable;
