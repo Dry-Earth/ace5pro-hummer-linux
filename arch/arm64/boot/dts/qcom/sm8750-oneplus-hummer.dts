@@ -878,6 +878,19 @@
 		 * The front camera's core rail is also the panel's vdd rail on
 		 * stock, which keeps it on from boot: keep it on here too.
 		 */
+		/*
+		 * The WCN7860's antenna share rail (stock L8B, 2.8 V,
+		 * vdd-wlan-ant-share on the stock wlan_peach node). Keep it on:
+		 * it feeds the Wi-Fi front end that the stock CNSS driver powers.
+		 */
+		vreg_l8b_2p8: ldo8 {
+			regulator-name = "vreg_l8b_2p8";
+			regulator-min-microvolt = <2800000>;
+			regulator-max-microvolt = <2800000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+			regulator-always-on;
+		};
+
 		vreg_l11b_1p2: ldo11 {
 			regulator-name = "vreg_l11b_1p2";
 			regulator-min-microvolt = <1200000>;
