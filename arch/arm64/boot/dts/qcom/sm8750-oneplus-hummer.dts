@@ -1092,7 +1092,8 @@
 
 	regulators-6 {
 		compatible = "qcom,pm8010-rpmh-regulators";
-		qcom,pmic-id = "M_E1";
+		/* SM8750 names the PM8010M LDOs ldom1..7 (not the _E form). */
+		qcom,pmic-id = "m";
 
 		/* Camera supplies (stock PM8010M LDO1-LDO7). */
 		vreg_l1m_1p05: ldo1 {
