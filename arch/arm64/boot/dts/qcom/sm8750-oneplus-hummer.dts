@@ -2083,19 +2083,6 @@
 	gpio-reserved-ranges = <36 4>, <74 1>;
 
 	/*
-	 * ath12k never requests the wcn7860-pmu power sequence, so nothing
-	 * drives the WLAN enable line and the WCN7860 is left in whatever
-	 * state the bootloader happened to leave: some boots the firmware
-	 * never reaches WMI-ready. Keep the enable asserted from boot.
-	 */
-	wlan_en_hog: wlan-en-hog {
-		gpio-hog;
-		gpios = <16 GPIO_ACTIVE_HIGH>;
-		output-high;
-		line-name = "wlan-en";
-	};
-
-	/*
 	 * The panel's reset, error-flag and sync lines, as the stock kernel
 	 * sets them for its primary display, and the enable lines of the
 	 * backlight controller. The panel driver takes the reset and reads
