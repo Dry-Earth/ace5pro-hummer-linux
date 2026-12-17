@@ -482,17 +482,12 @@
 		vddrfa1p2-supply = <&vreg_s7i_1p2>;
 		vddrfa1p8-supply = <&vreg_s3g_1p8>;
 
-		clocks = <&rpmhcc RPMH_RF_CLK1_A>;
-
 		/*
-		 * The stock cnss qcom,pdc_init_table: S5F (the WCN's AON and
-		 * digital rail) follows the WLAN RF PDC, at 876 mV both ways.
+		 * Match the OnePlus 13s/13T (pagani, same SM8750 + WCN7860)
+		 * port: clock the PMU from RPMH_RF_CLK1 rather than the _A
+		 * variant and leave the AOSS PDC config to the wifi@0 node.
 		 */
-		qcom,qmp = <&aoss_qmp>;
-		qcom,aoss-pdc-config = "{class: wlan_pdc, ss: rf, res: s5f.m, enable: 1}",
-				       "{class: wlan_pdc, ss: rf, res: s5f.v, enable: 1}",
-				       "{class: wlan_pdc, ss: rf, res: s5f.v, upval: 876}",
-				       "{class: wlan_pdc, ss: rf, res: s5f.v, dwnval: 876}";
+		clocks = <&rpmhcc RPMH_RF_CLK1>;
 
 		regulators {
 			vreg_pmu_rfa_cmn: ldo0 {
@@ -1740,6 +1735,8 @@
 	wifi@0 {
 		compatible = "pci17cb,110e";
 		reg = <0x10000 0x0 0x0 0x0 0x0>;
+
+		qcom,qmp = <&aoss_qmp>;
 
 		/*
 		 * The WCN7860 firmware crashed into RDDM right after the
