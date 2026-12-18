@@ -105,6 +105,38 @@ struct pmic_glink_client *devm_pmic_glink_client_alloc(struct device *dev,
 }
 EXPORT_SYMBOL_GPL(devm_pmic_glink_client_alloc);
 
+struct pmic_glink_client *devm_pmic_glink_client_alloc_global(struct device *dev,
+							      unsigned int id,
+							      void (*cb)(const void *, size_t, void *),
+							      void (*pdr)(void *, int),
+							      void *priv)
+{
+	struct pmic_glink_client *client;
+	struct pmic_glink *pg;
+
+	mutex_lock(&__pmic_glink_lock);
+	pg = __pmic_glink;
+	mutex_unlock(&__pmic_glink_lock);
+	if (!pg)
+		return ERR_PTR(-EPROBE_DEFER);
+
+	client = devres_alloc(_devm_pmic_glink_release_client, sizeof(*client), GFP_KERNEL);
+	if (!client)
+		return ERR_PTR(-ENOMEM);
+
+	client->pg = pg;
+	client->id = id;
+	client->cb = cb;
+	client->pdr_notify = pdr;
+	client->priv = priv;
+	INIT_LIST_HEAD(&client->node);
+
+	devres_add(dev, client);
+
+	return client;
+}
+EXPORT_SYMBOL_GPL(devm_pmic_glink_client_alloc_global);
+
 void pmic_glink_client_register(struct pmic_glink_client *client)
 {
 	struct pmic_glink *pg = client->pg;

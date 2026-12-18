@@ -22,6 +22,7 @@
 #include <dt-bindings/media/video-interfaces.h>
 #include <dt-bindings/pinctrl/qcom,pmic-gpio.h>
 #include <dt-bindings/regulator/qcom,rpmh-regulator.h>
+#include <dt-bindings/iio/qcom,spmi-adc5-gen4-pmih010x.h>
 #include <dt-bindings/spmi/spmi.h>
 #include "sm8750.dtsi"
 #include "pm8550.dtsi"
@@ -115,7 +116,7 @@
 		 * The firmware offers PSCI system suspend but returns from it at
 		 * once, so the tablet sleeps in s2idle, as the stock system does.
 		 */
-		bootargs = "rdinit=/init console=tty0 panic=0 loglevel=7 log_buf_len=2M bootconfig mem_sleep_default=s2idle";
+		bootargs = "rdinit=/init console=tty0 panic=0 loglevel=7 log_buf_len=2M bootconfig mem_sleep_default=s2idle module_blacklist=qcom_battmgr";
 
 		/*
 		 * The bootloader picks one of the hummer overlays of dtbo, all on
@@ -305,7 +306,6 @@
 		 * the others have only the PMIC's gauge. The driver probes
 		 * which one is fitted.
 		 */
-		oneplus,fuel-gauge = <&fuel_gauge>;
 
 		connector@0 {
 			compatible = "usb-c-connector";
@@ -1404,13 +1404,6 @@
 
 /* The charger's interrupt line on TLMM gpio163. */
 &tlmm {
-	charging_inter_active: charging-inter-active-state {
-		pins = "gpio163";
-		function = "gpio";
-		bias-pull-up;
-		drive-strength = <2>;
-		input-enable;
-	};
 
 	fingerprint_reset_default: fingerprint-reset-default-state {
 		pins = "gpio78";
@@ -1426,7 +1419,6 @@
 		bias-pull-down;
 		input-enable;
 	};
-
 
 	cam_wide_reset_default: cam-wide-reset-default-state {
 		pins = "gpio178";
@@ -1527,38 +1519,6 @@
 	status = "disabled";
 };
 
-/* The TI BQ27541 pack gauge on hub i2c1 (stock bq27541-battery@55). */
-&i2c_hub_1 {
-	clock-frequency = <100000>;
-	status = "okay";
-
-	fuel_gauge: fuel-gauge@55 {
-		compatible = "ti,bq27541";
-		reg = <0x55>;
-	};
-};
-
-/*
- * The SC8517 charger and SuperVOOC PHY on hub i2c8 (address 0x69).
- * The connector's D+/D- reach its PHY through the WCD939x USBSS D+/D- mux
- * (state 1 routes them to the charger).
- */
-&i2c_hub_8 {
-	status = "okay";
-
-	charger@69 {
-		compatible = "southchip,sc8517";
-		reg = <0x69>;
-
-		interrupts-extended = <&tlmm 163 IRQ_TYPE_EDGE_FALLING>;
-		fuel-gauge = <&fuel_gauge>;
-		mux-states = <&wcd_usbss 1>;
-
-		pinctrl-names = "default";
-		pinctrl-0 = <&charging_inter_active>;
-	};
-};
-
 /*
  * The alert slider on hub i2c9 (i2c@9a4000): an AKM hall sensor at 0x10
  * on the 1.8 V rail (the chip answers with ID 0x48:0xC1, an AK09973D; the
@@ -1588,18 +1548,9 @@
 		qcom,hw-settle-time = <200>;
 	};
 
-
 	/* The stock numbers are the PMK8550's view of the PMIH010X AMUX inputs.
 	 * Stock marks these channels qcom,adc5-gen4: they return ratiometric
 	 * codes over the full 16 bits. */
-	channel@747 {
-		reg = <0x747>;
-		label = "usb-connector";
-		qcom,adc5-gen4;
-		qcom,ratiometric;
-		qcom,hw-settle-time = <200>;
-		qcom,pre-scaling = <1 1>;
-	};
 
 	channel@74c {
 		reg = <0x74c>;
@@ -1610,23 +1561,6 @@
 		qcom,pre-scaling = <1 1>;
 	};
 
-	channel@74d {
-		reg = <0x74d>;
-		label = "board";
-		qcom,adc5-gen4;
-		qcom,ratiometric;
-		qcom,hw-settle-time = <200>;
-		qcom,pre-scaling = <1 1>;
-	};
-
-	channel@74b {
-		reg = <0x74b>;
-		label = "mos";
-		qcom,adc5-gen4;
-		qcom,ratiometric;
-		qcom,hw-settle-time = <200>;
-		qcom,pre-scaling = <1 1>;
-	};
 };
 
 &mdss {
@@ -1964,16 +1898,38 @@
 			#thermal-sensor-cells = <0>;
 		};
 
-		pm8550ve_i_gpios: gpio@8800 {
+		pm8550ve_gpios: pm8550ve_i_gpios: gpio@8800 {
 			compatible = "qcom,pm8550ve-gpio", "qcom,spmi-gpio";
 			reg = <0x8800>;
 			gpio-controller;
-			gpio-ranges = <&pm8550ve_i_gpios 0 0 6>;
+			gpio-ranges = <&pm8550ve_i_gpios 0 0 8>;
 			#gpio-cells = <2>;
 			interrupt-controller;
 			#interrupt-cells = <2>;
 		};
 	};
+
+	/* PM8550VS-J: discharge control (gpio6) for the OPLUS charging stack. */
+	pm8550vs_j: pmic@9 {
+		compatible = "qcom,pm8550vs", "qcom,spmi-pmic";
+		reg = <0x9 SPMI_USID>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		pm8550vs_j_gpios: gpio@8800 {
+			compatible = "qcom,pm8550vs-gpio", "qcom,spmi-gpio";
+			reg = <0x8800>;
+			gpio-controller;
+			gpio-ranges = <&pm8550vs_j_gpios 0 0 6>;
+			#gpio-cells = <2>;
+			interrupt-controller;
+			#interrupt-cells = <2>;
+		};
+	};
+};
+
+&soc {
+	battery_charger: battery-charger {};
 };
 
 &pm8550ve_f_gpios {
@@ -2360,3 +2316,5 @@
 		spi-max-frequency = <5000000>;
 	};
 };
+
+#include "oplus_chg/oplus-chg-24811.dtsi"

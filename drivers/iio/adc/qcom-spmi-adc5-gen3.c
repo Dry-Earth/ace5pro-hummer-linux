@@ -475,8 +475,11 @@ static int adc5_gen3_get_fw_channel_data(struct adc5_chip *adc,
 
 	prop->common_props.channel = chan;
 	prop->common_props.sid = sid;
+	prop->common_props.data = adc->data;
+	if (fwnode_property_read_bool(fwnode, "qcom,adc5-gen4"))
+		prop->common_props.data = &adc5_gen4_data_pmic;
 
-	if (!adc->data->adc_chans[chan].info_mask)
+	if (!prop->common_props.data->adc_chans[chan].info_mask)
 		return dev_err_probe(dev, -EINVAL, "Channel %#x not supported\n", chan);
 
 	channel_name = name;
@@ -518,6 +521,13 @@ static int adc5_gen3_get_fw_channel_data(struct adc5_chip *adc,
 		return dev_err_probe(dev, ret, "%#x invalid avg-samples %d\n",
 				     chan, value);
 	prop->common_props.avg_samples = ret;
+
+	value = prop->common_props.data->adc_chans[chan].scale_fn_type;
+	fwnode_property_read_u32(fwnode, "qcom,scale-fn-type", &value);
+	if (value < SCALE_HW_CALIB_DEFAULT || value >= SCALE_HW_CALIB_INVALID)
+		return dev_err_probe(dev, -EINVAL,
+				     "%#x invalid scale-fn-type %d\n", chan, value);
+	prop->common_props.scale_fn_type = value;
 
 	if (fwnode_property_read_bool(fwnode, "qcom,ratiometric"))
 		prop->common_props.cal_method = ADC5_RATIOMETRIC_CAL;
@@ -565,6 +575,11 @@ static const struct adc5_channels adc5_gen4_chans_pmic[ADC5_MAX_CHANNEL] = {
 					SCALE_HW_CALIB_THERM_100K_PU_PM7)
 	[ADC5_GEN4_AMUX5_GPIO_100K_PU]	= ADC5_CHAN_TEMP(0,
 					SCALE_HW_CALIB_THERM_100K_PU_PM7)
+	/* PMIH010X Gen4 numbers AMUX5 GPIO (18) as 0x4e */
+	[0x4e]				= ADC5_CHAN_TEMP(0,
+					SCALE_HW_CALIB_THERM_100K_PU_PM7)
+	[ADC5_GEN3_VPH_PWR]		= ADC5_CHAN_VOLT(1, SCALE_HW_CALIB_DEFAULT)
+	[ADC5_GEN3_VBAT_SNS_QBG]	= ADC5_CHAN_VOLT(1, SCALE_HW_CALIB_DEFAULT)
 };
 
 static const struct adc5_data adc5_gen3_data_pmic = {
@@ -657,11 +672,11 @@ static int adc5_get_fw_data(struct adc5_chip *adc)
 			chan_props->common_props.data = adc->data;
 
 		adc_chan = &chan_props->common_props.data->adc_chans[chan_props->common_props.channel];
-		chan_props->common_props.scale_fn_type = adc_chan->scale_fn_type;
 
 		iio_chan->channel = ADC5_GEN3_V_CHAN(chan_props->common_props);
 		iio_chan->info_mask_separate = adc_chan->info_mask;
-		iio_chan->type = adc_chan->type;
+		iio_chan->type = chan_props->common_props.scale_fn_type == SCALE_HW_CALIB_DEFAULT ?
+				 IIO_VOLTAGE : adc_chan->type;
 		iio_chan->address = index;
 		iio_chan->indexed = 1;
 		iio_chan++;
