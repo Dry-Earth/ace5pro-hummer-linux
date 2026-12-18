@@ -1214,6 +1214,8 @@ static void rpmhpd_sync_state(struct device *dev)
 {
 	const struct rpmhpd_desc *desc = of_device_get_match_data(dev);
 	struct rpmhpd **rpmhpds = desc->rpmhpds;
+	bool keep_unclaimed = of_property_read_bool(dev->of_node,
+			"oneplus,keep-unclaimed-rpmh-votes");
 	unsigned int corner;
 	struct rpmhpd *pd;
 	unsigned int i;
@@ -1228,6 +1230,10 @@ static void rpmhpd_sync_state(struct device *dev)
 			continue;
 
 		pd->state_synced = true;
+		if (keep_unclaimed && !pd->enabled) {
+			dev_info(dev, "keeping boot vote %s\n", pd->pd.name);
+			continue;
+		}
 		if (pd->enabled)
 			corner = max(pd->corner, pd->enable_corner);
 		else
