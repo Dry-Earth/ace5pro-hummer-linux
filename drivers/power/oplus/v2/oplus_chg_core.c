@@ -20,6 +20,8 @@
 #include <oplus_chg_ic.h>
 #include <oplus_mms.h>
 
+MODULE_IMPORT_NS("IIO_CONSUMER");
+
 int charger_abnormal_log = 0;
 
 int oplus_is_rf_ftm_mode(void)
