@@ -1896,7 +1896,8 @@ static int panel_hummer_aa590_probe(struct mipi_dsi_device *dsi)
 	dsi->lanes = 4;
 	dsi->format = MIPI_DSI_FMT_RGB101010;
 	dsi->mode_flags = MIPI_DSI_MODE_NO_EOT_PACKET |
-			  MIPI_DSI_CLOCK_NON_CONTINUOUS;
+			  MIPI_DSI_CLOCK_NON_CONTINUOUS |
+			  MIPI_DSI_MODE_DSC_ALL_SLICES_IN_PKT;
 
 	ctx->panel.prepare_prev_first = true;
 
@@ -1918,7 +1919,7 @@ static int panel_hummer_aa590_probe(struct mipi_dsi_device *dsi)
 	ctx->dsc.dsc_version_major = 1;
 	ctx->dsc.dsc_version_minor = 2;
 
-	/* TODO: Pass slice_per_pkt = 2 */
+	/* MIPI_DSI_MODE_DSC_ALL_SLICES_IN_PKT packs both slices per line. */
 	ctx->dsc.slice_height = 20;
 	ctx->dsc.slice_width = 632;
 

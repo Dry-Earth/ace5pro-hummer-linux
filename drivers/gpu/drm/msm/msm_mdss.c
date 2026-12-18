@@ -332,6 +332,7 @@ static void msm_mdss_destroy(struct msm_mdss *msm_mdss)
 	struct platform_device *pdev = to_platform_device(msm_mdss->dev);
 	int irq;
 
+	pm_runtime_allow(msm_mdss->dev);
 	pm_runtime_suspend(msm_mdss->dev);
 	pm_runtime_disable(msm_mdss->dev);
 	irq_domain_remove(msm_mdss->irq_controller.domain);
@@ -559,6 +560,15 @@ static int mdss_probe(struct platform_device *pdev)
 		pm_runtime_get_sync(dev);
 		pm_runtime_put_sync(dev);
 	}
+
+	/*
+	 * On SM8750 the MDSS runtime suspend/resume cycle leaves the DSI hosts
+	 * unable to complete the first command transfer after a DPMS off/on
+	 * (dpu_encoder_frame_done_timeout, dsi_cmds2buf_tx -110). Keep the
+	 * display subsystem powered like the working OnePlus port does.
+	 */
+	if (of_device_is_compatible(dev->of_node, "qcom,sm8750-mdss"))
+		pm_runtime_forbid(dev);
 
 	/*
 	 * MDP5/DPU based devices don't have a flat hierarchy. There is a top
