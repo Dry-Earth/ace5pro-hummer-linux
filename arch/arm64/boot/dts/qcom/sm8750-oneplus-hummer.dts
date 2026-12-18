@@ -376,10 +376,11 @@
 	 */
 	sound {
 		compatible = "qcom,sm8750-sndcard", "qcom,sm8450-sndcard";
+		model = "OnePlus Ace 5 Pro";
+		clocks = <&q6prmcc LPASS_CLK_ID_SEC_MI2S_IBIT LPASS_CLK_ATTRIBUTE_COUPLE_NO>;
+		clock-names = "mi2s";
 		pinctrl-0 = <&i2s1_default>;
 		pinctrl-names = "default";
-
-		model = "OnePlus-Ace5Pro";
 		audio-routing = "IN1_HPHL", "HPHL_OUT",
 				"IN2_HPHR", "HPHR_OUT",
 				"AMIC1", "MIC BIAS1",
@@ -458,6 +459,22 @@
 
 			cpu {
 				sound-dai = <&q6apmbedai DISPLAY_PORT_RX_0>;
+			};
+
+			platform {
+				sound-dai = <&q6apm>;
+			};
+		};
+
+		speaker-dai-link {
+			link-name = "Secondary MI2S Playback";
+
+			codec {
+				sound-dai = <&sipa_i2c_L>, <&sipa_i2c_R>;
+			};
+
+			cpu {
+				sound-dai = <&q6apmbedai SECONDARY_MI2S_RX>;
 			};
 
 			platform {
@@ -2170,6 +2187,77 @@
 		function = "gpio";
 		drive-strength = <2>;
 		bias-pull-up;
+	};
+};
+
+&i2c_hub_4 {
+	status = "okay";
+	qcom,clk-freq-out = <400000>;
+
+	sipa_i2c_L: sipa91xx_i2c@6c {
+		compatible = "si,sia91xx-i2c";
+		reg = <0x6c>;
+		#sound-dai-cells = <0>;
+		si,sipa-dev = <&sia91xx_L>;
+		sound-name-prefix = "SpkrLeft";
+	};
+
+	sipa_i2c_R: sipa91xx_i2c@6d {
+		compatible = "si,sia91xx-i2c";
+		reg = <0x6d>;
+		#sound-dai-cells = <0>;
+		si,sipa-dev = <&sia91xx_R>;
+		sound-name-prefix = "SpkrRight";
+	};
+};
+
+&soc {
+	sia91xx_L: sia91xx@L {
+		compatible = "si,sia91xx";
+		si,si_pa_type = "sia9177";
+		si,si_pa_disable_pin = <0>;
+		si,si_pa_reset = <&tlmm 2 0>;
+		pinctrl-names = "si_pa_gpio";
+		pinctrl-0 = <&sia91xx_gpio_L>;
+		channel_num = <0>;
+		sipa_min_range = <5300>;
+		sipa_max_range = <7500>;
+		sipa_default_mohm = <6000>;
+		sipa_min_freq = <100>;
+		sipa_max_freq = <2000>;
+		is_use_freq = <1>;
+	};
+
+	sia91xx_R: sia91xx@R {
+		compatible = "si,sia91xx";
+		si,si_pa_type = "sia9177";
+		si,si_pa_disable_pin = <0>;
+		si,si_pa_reset = <&tlmm 164 0>;
+		pinctrl-names = "si_pa_gpio";
+		pinctrl-0 = <&sia91xx_gpio_R>;
+		channel_num = <1>;
+		sipa_min_range = <5300>;
+		sipa_max_range = <7500>;
+		sipa_default_mohm = <6000>;
+		sipa_min_freq = <100>;
+		sipa_max_freq = <2000>;
+		is_use_freq = <1>;
+	};
+};
+
+&tlmm {
+	sia91xx_gpio_L: sia91xx-gpio-left-state {
+		pins = "gpio2";
+		function = "gpio";
+		drive-strength = <6>;
+		bias-disable;
+	};
+
+	sia91xx_gpio_R: sia91xx-gpio-right-state {
+		pins = "gpio164";
+		function = "gpio";
+		drive-strength = <6>;
+		bias-disable;
 	};
 };
 
