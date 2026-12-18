@@ -116,7 +116,7 @@
 		 * The firmware offers PSCI system suspend but returns from it at
 		 * once, so the tablet sleeps in s2idle, as the stock system does.
 		 */
-		bootargs = "rdinit=/init console=tty0 panic=0 loglevel=7 log_buf_len=2M bootconfig mem_sleep_default=s2idle module_blacklist=qcom_battmgr";
+		bootargs = "rdinit=/init console=tty0 panic=0 loglevel=7 log_buf_len=2M bootconfig mem_sleep_default=s2idle";
 
 		/*
 		 * The bootloader picks one of the hummer overlays of dtbo, all on
