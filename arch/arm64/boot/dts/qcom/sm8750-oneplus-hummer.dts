@@ -1306,7 +1306,9 @@
 		compatible = "giantec,gt9772";
 		reg = <0x0c>;
 
+		/* Stock cam_vaf L7M and cam_vio L5M; dw9719 switches both. */
 		vdd-supply = <&vreg_l7m_2p8>;
+		vio-supply = <&vreg_l5m_1p8>;
 	};
 
 	/* Module calibration and the IMX906 QSC data (0x2210, 0xc00 bytes). */
@@ -1473,6 +1475,31 @@
 		function = "gpio";
 		bias-pull-up;
 		input-enable;
+	};
+};
+
+/*
+ * NFC: the NXP SN220T on QUP1 SE0 (mainline &i2c0) at 0x28. GPIO 75 is its
+ * interrupt and GPIO 34 its enable; GPIO 35 is CLKREQ, which has to be
+ * requested as an interrupt so the PDC routes it to the AOP that turns the
+ * controller's reference clock on. Without that request the SN220T answers
+ * every discovery cycle with an RF error and never activates a tag.
+ */
+&i2c0 {
+	clock-frequency = <400000>;
+	status = "okay";
+
+	nfc@28 {
+		compatible = "nxp,nxp-nci-i2c";
+		reg = <0x28>;
+
+		interrupts-extended = <&tlmm 75 IRQ_TYPE_LEVEL_HIGH>,
+				      <&tlmm 35 IRQ_TYPE_EDGE_BOTH>;
+		interrupt-names = "irq", "clkreq";
+		enable-gpios = <&tlmm 34 GPIO_ACTIVE_HIGH>;
+
+		pinctrl-0 = <&nfc_default>;
+		pinctrl-names = "default";
 	};
 };
 
@@ -2078,6 +2105,30 @@
 &tlmm {
 	/* Reserved I/Os that are not accessible from the application processor */
 	gpio-reserved-ranges = <36 4>, <74 1>;
+
+	/* NFC: interrupt on gpio75, enable on gpio34, clock request on gpio35. */
+	nfc_default: nfc-default-state {
+		int-pins {
+			pins = "gpio75";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-pull-down;
+		};
+
+		en-pins {
+			pins = "gpio34";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-disable;
+		};
+
+		clkreq-pins {
+			pins = "gpio35";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-disable;
+		};
+	};
 
 	/*
 	 * The panel's reset, error-flag and sync lines, as the stock kernel
