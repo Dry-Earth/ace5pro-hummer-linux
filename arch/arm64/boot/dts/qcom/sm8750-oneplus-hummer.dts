@@ -1159,10 +1159,11 @@
 
 /*
  * Cameras: main Sony IMX906 (50 MP, CCI0 master 1, CSIPHY5 C-PHY with the
- * GT9772 autofocus motor and calibration EEPROM) and ultra-wide Sony IMX355
- * (CCI0 master 0, CSIPHY1 D-PHY). Both take their rails from the PM8010M
- * regulator block (L1M-L7M). The 2 MP macro and front IMX615 are added
- * once their drivers are settled.
+ * GT9772 autofocus motor and calibration EEPROM), ultra-wide Sony IMX355
+ * (CCI0 master 0, CSIPHY1 D-PHY) and the 2 MP GC02M1 macro on CCI1
+ * master 0 into CSIPHY3 (D-PHY). All take their rails from the PM8010M
+ * regulator block (L1M-L7M). The front IMX615 sits on its own QUP I2C bus
+ * (SE9) into CSIPHY4 and has no mainline driver yet.
  */
 &camss {
 	status = "okay";
@@ -1221,13 +1222,22 @@
 			};
 		};
 	};
+};
 
-	/*
-	 * 2 MP macro: GalaxyCore GC02M1 on the same CCI0 master 0 bus, into
-	 * CSIPHY3 on one D-PHY lane. Its reset is PM8550VE-G GPIO 5, its
-	 * clock MCLK3, and it takes only the 2.8 V analogue and 1.8 V I/O
-	 * rails (stock qcom,cam-sensor2: cam_vana L4M, cam_vio L5M).
-	 */
+/*
+ * 2 MP macro: GalaxyCore GC02M1 on CCI1 master 0 into CSIPHY3 on one
+ * D-PHY lane (stock qcom,cam-sensor2: cci1@ac7c000, csiphy-sd-index 3,
+ * cci-master 0). It shares neither bus nor pins with the CCI0 sensors.
+ * Reset is PM8550VE-G GPIO 5, clock MCLK3, and it takes only the 2.8 V
+ * analogue and 1.8 V I/O rails (stock: cam_vana L4M, cam_vio L5M).
+ */
+&cci1 {
+	status = "okay";
+};
+
+&cci1_i2c0 {
+	clock-frequency = <400000>;
+
 	camera@37 {
 		compatible = "galaxycore,gc02m1";
 		reg = <0x37>;
@@ -1239,13 +1249,6 @@
 
 		power-domains = <&camcc CAM_CC_TITAN_TOP_GDSC>;
 
-		/*
-		 * Diagnostic: the line is left to the pinctrl default state
-		 * (output-high = reset released, as on the ivan GC02M1), so
-		 * that the chip stays powered and answering while userspace
-		 * probes the bus; both polarities driven by the driver gave
-		 * -ENXIO.
-		 */
 		avdd-supply = <&vreg_l4m_2p8>;
 		dovdd-supply = <&vreg_l5m_1p8>;
 
