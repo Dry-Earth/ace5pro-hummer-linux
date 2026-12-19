@@ -1117,10 +1117,10 @@
 /*
  * Cameras: main Sony IMX906 (50 MP, CCI0 master 1, CSIPHY5 C-PHY with the
  * GT9772 autofocus motor and calibration EEPROM), ultra-wide Sony IMX355
- * (CCI0 master 0, CSIPHY1 D-PHY) and the 2 MP GC02M1 macro on CCI1
- * master 0 into CSIPHY3 (D-PHY). All take their rails from the PM8010M
- * regulator block (L1M-L7M). The front IMX615 sits on its own QUP I2C bus
- * (SE9) into CSIPHY4 and has no mainline driver yet.
+ * (CCI0 master 0, CSIPHY1 D-PHY), the 2 MP OmniVision OV02B10 macro on
+ * CCI1 master 0 into CSIPHY3 (D-PHY) and the front Sony IMX471 on QUP I2C9
+ * (SE9) into CSIPHY4 (D-PHY, four lanes). All take their rails from the
+ * PM8010M regulator block (L1M-L7M).
  */
 &camss {
 	status = "okay";
@@ -1130,6 +1130,13 @@
 	camss_csiphy1_inep: endpoint {
 		data-lanes = <1 2 3 4>;
 		remote-endpoint = <&csiphy1_out_ep>;
+	};
+};
+
+&camss_csiphy4_in_port {
+	camss_csiphy4_inep: endpoint {
+		data-lanes = <1 2 3 4>;
+		remote-endpoint = <&csiphy4_out_ep>;
 	};
 };
 
@@ -1182,9 +1189,10 @@
 };
 
 /*
- * 2 MP macro: GalaxyCore GC02M1 on CCI1 master 0 into CSIPHY3 on one
+ * 2 MP macro: OmniVision OV02B10 on CCI1 master 0 into CSIPHY3 on one
  * D-PHY lane (stock qcom,cam-sensor2: cci1@ac7c000, csiphy-sd-index 3,
- * cci-master 0). It shares neither bus nor pins with the CCI0 sensors.
+ * cci-master 0, reg 0x37; the WoA AnyLaySys camera driver identifies it
+ * as OV02B10). It shares neither bus nor pins with the CCI0 sensors.
  * Reset is PM8550VE-G GPIO 5, clock MCLK3, and it takes only the 2.8 V
  * analogue and 1.8 V I/O rails (stock: cam_vana L4M, cam_vio L5M).
  */
@@ -1196,15 +1204,17 @@
 	clock-frequency = <400000>;
 
 	camera@37 {
-		compatible = "galaxycore,gc02m1";
+		compatible = "ovti,ov02b10";
 		reg = <0x37>;
 
 		clocks = <&cambistmclkcc CAM_BIST_MCLK_CC_MCLK3_CLK>;
 		assigned-clocks = <&cambistmclkcc CAM_BIST_MCLK_CC_MCLK3_CLK>;
-		/* gc02m1.c only supports its 24 MHz XCLK. */
+		/* OV02B10 runs from a 24 MHz XCLK. */
 		assigned-clock-rates = <24000000>;
 
 		power-domains = <&camcc CAM_CC_TITAN_TOP_GDSC>;
+
+		reset-gpios = <&pm8550ve_g_gpios 5 GPIO_ACTIVE_LOW>;
 
 		avdd-supply = <&vreg_l4m_2p8>;
 		dovdd-supply = <&vreg_l5m_1p8>;
@@ -1218,7 +1228,7 @@
 		port {
 			cam_macro_ep: endpoint {
 				data-lanes = <1>;
-				link-frequencies = /bits/ 64 <336000000>;
+				link-frequencies = /bits/ 64 <360000000>;
 				remote-endpoint = <&csiphy3_in_ep>;
 			};
 		};
@@ -1348,6 +1358,29 @@
 	camss_csiphy3_inep: endpoint {
 		data-lanes = <1>;
 		remote-endpoint = <&csiphy3_out_ep>;
+	};
+};
+
+/* The front camera's CSIPHY4, four D-PHY lanes. */
+&csiphy4 {
+	vdda-0p9-supply = <&vreg_l1f_0p88>;
+	vdda-1p2-supply = <&vreg_l3g_1p2>;
+
+	status = "okay";
+};
+
+&csiphy4_in_port {
+	csiphy4_in_ep: endpoint {
+		bus-type = <MEDIA_BUS_TYPE_CSI2_DPHY>;
+		clock-lanes = <0>;
+		data-lanes = <1 2 3 4>;
+		remote-endpoint = <&cam_front_ep>;
+	};
+};
+
+&csiphy4_out_port {
+	csiphy4_out_ep: endpoint {
+		remote-endpoint = <&camss_csiphy4_inep>;
 	};
 };
 
@@ -1515,9 +1548,41 @@
 	};
 };
 
-/* Front camera (Sony IMX615) is added with its driver. */
+/* Front: Sony IMX471 on QUP I2C9 (SE9) at 0x20 into CSIPHY4, four lanes. */
 &i2c9 {
-	status = "disabled";
+	clock-frequency = <400000>;
+	status = "okay";
+
+	camera@20 {
+		compatible = "sony,imx471";
+		reg = <0x20>;
+
+		clocks = <&cambistmclkcc CAM_BIST_MCLK_CC_MCLK4_CLK>;
+		assigned-clocks = <&cambistmclkcc CAM_BIST_MCLK_CC_MCLK4_CLK>;
+		assigned-clock-rates = <19200000>;
+
+		power-domains = <&camcc CAM_CC_TITAN_TOP_GDSC>;
+
+		reset-gpios = <&tlmm 7 GPIO_ACTIVE_LOW>;
+
+		vana-supply = <&vreg_l4m_2p8>;
+		vdig-supply = <&vreg_l1m_1p056>;
+		vddl-supply = <&vreg_l5m_1p8>;
+
+		orientation = <0>;
+		rotation = <0>;
+
+		pinctrl-0 = <&cam4_default>, <&cam_front_reset_default>;
+		pinctrl-names = "default";
+
+		port {
+			cam_front_ep: endpoint {
+				data-lanes = <1 2 3 4>;
+				link-frequencies = /bits/ 64 <200000000>;
+				remote-endpoint = <&csiphy4_in_ep>;
+			};
+		};
+	};
 };
 
 /*
@@ -1962,7 +2027,7 @@
 		function = "normal";
 		input-disable;
 		output-enable;
-		output-high;
+		output-low;
 		bias-disable;
 		power-source = <1>;
 	};
