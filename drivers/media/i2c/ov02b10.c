@@ -529,6 +529,7 @@ static void ov02b10_remove(struct i2c_client *client)
 }
 
 static const struct of_device_id ov02b10_of_match[] = {
+	{ .compatible = "ovti,ov02b10" },
 	{ .compatible = "galaxycore,ov02b10" },
 	{ /* sentinel */ }
 };

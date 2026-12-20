@@ -1191,10 +1191,12 @@
 /*
  * 2 MP macro: OmniVision OV02B10 on CCI1 master 0 into CSIPHY3 on one
  * D-PHY lane (stock qcom,cam-sensor2: cci1@ac7c000, csiphy-sd-index 3,
- * cci-master 0, reg 0x37; the WoA AnyLaySys camera driver identifies it
- * as OV02B10). It shares neither bus nor pins with the CCI0 sensors.
+ * cci-master 0; the WoA AnyLaySys camera driver identifies it as
+ * OV02B10). It shares neither bus nor pins with the CCI0 sensors.
  * Reset is PM8550VE-G GPIO 5, clock MCLK3, and it takes only the 2.8 V
  * analogue and 1.8 V I/O rails (stock: cam_vana L4M, cam_vio L5M).
+ * The sensor answers at 7-bit address 0x3d (reg 0x03 reads 0x2b), not at
+ * the GC02M1 address 0x37.
  */
 &cci1 {
 	status = "okay";
@@ -1203,9 +1205,9 @@
 &cci1_i2c0 {
 	clock-frequency = <400000>;
 
-	camera@37 {
+	camera@3d {
 		compatible = "ovti,ov02b10";
-		reg = <0x37>;
+		reg = <0x3d>;
 
 		clocks = <&cambistmclkcc CAM_BIST_MCLK_CC_MCLK3_CLK>;
 		assigned-clocks = <&cambistmclkcc CAM_BIST_MCLK_CC_MCLK3_CLK>;
@@ -1548,14 +1550,18 @@
 	};
 };
 
-/* Front: Sony IMX471 on QUP I2C9 (SE9) at 0x20 into CSIPHY4, four lanes. */
+/*
+ * Front: Sony IMX471 on QUP I2C9 (SE9) into CSIPHY4, four lanes. The stock
+ * Qualcomm camera node gives the 8-bit write address 0x20; the sensor's
+ * 7-bit address is 0x10 (chip ID 0x0471 at reg 0x0016).
+ */
 &i2c9 {
 	clock-frequency = <400000>;
 	status = "okay";
 
-	camera@20 {
+	camera@10 {
 		compatible = "sony,imx471";
-		reg = <0x20>;
+		reg = <0x10>;
 
 		clocks = <&cambistmclkcc CAM_BIST_MCLK_CC_MCLK4_CLK>;
 		assigned-clocks = <&cambistmclkcc CAM_BIST_MCLK_CC_MCLK4_CLK>;
