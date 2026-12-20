@@ -1164,7 +1164,7 @@
 		dovdd-supply = <&vreg_l5m_1p8>;
 
 		orientation = <1>;
-		rotation = <0>;
+		rotation = <270>;
 
 		pinctrl-0 = <&cam0_default>, <&cam_wide_reset_default>;
 		pinctrl-names = "default";
@@ -1221,7 +1221,7 @@
 		dovdd-supply = <&vreg_l5m_1p8>;
 
 		orientation = <1>;
-		rotation = <0>;
+		rotation = <270>;
 
 		pinctrl-0 = <&cam3_default>, <&cam_macro_reset_default>;
 		pinctrl-names = "default";
@@ -1258,7 +1258,7 @@
 		dvdd-supply = <&vreg_l2m_1p104>;
 
 		orientation = <1>;
-		rotation = <0>;
+		rotation = <270>;
 
 		/* The GT9772 VCM now probes reliably after its power-up delay. */
 		lens-focus = <&cam_rear_vcm>;
@@ -1576,7 +1576,7 @@
 		vddl-supply = <&vreg_l5m_1p8>;
 
 		orientation = <0>;
-		rotation = <0>;
+		rotation = <90>;
 
 		pinctrl-0 = <&cam4_default>, <&cam_front_reset_default>;
 		pinctrl-names = "default";
