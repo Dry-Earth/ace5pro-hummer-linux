@@ -1261,7 +1261,13 @@
 		orientation = <1>;
 		rotation = <0>;
 
-		lens-focus = <&cam_rear_vcm>;
+		/*
+		 * The GT9772 VCM (cam_rear_vcm) does not answer at 0x0c yet.
+		 * Do not make the sensor's async notifier wait for its subdev
+		 * until the focus motor has been brought up; otherwise the
+		 * whole CAMSS notifier never completes and no camera gets a
+		 * subdev node.
+		 */
 		flash-leds = <&flash_rear_0>, <&flash_rear_1>;
 
 		nvmem-cells = <&cam_main_qsc>;
