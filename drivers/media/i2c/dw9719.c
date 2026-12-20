@@ -148,6 +148,13 @@ static int dw9719_power_up(struct dw9719_device *dw9719, bool detect)
 		return ret;
 
 	/*
+	 * The GT9772 on hummer needs a few milliseconds after VAF (L7M) comes
+	 * up before it acknowledges I2C; 200us is not enough for the first
+	 * probe after boot, which left the whole camera async notifier stuck.
+	 */
+	fsleep(5000);
+
+	/*
 	 * Need 100us to transition from SHUTDOWN to STANDBY.
 	 * Jiggle the SCL pin to wake up the device (even when the regulator is
 	 * shared) and wait double the time to be sure, as 100us is not enough
