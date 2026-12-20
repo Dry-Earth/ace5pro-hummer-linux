@@ -1698,8 +1698,12 @@ static int imx906_enable_streams(struct v4l2_subdev *sd,
 	if (ret)
 		goto err_pm;
 
-	/* The sensor keeps the correction data only while powered */
-	if (mode->remosaic && imx906->qsc) {
+	/*
+	 * The sensor keeps the correction data only while powered, and
+	 * without it every mode reads out at the black level (the shading
+	 * correction gains are zero until the table is loaded).
+	 */
+	if (imx906->qsc) {
 		ret = regmap_bulk_write(imx906->regmap,
 					CCI_REG_ADDR(IMX906_REG_QSC),
 					imx906->qsc, IMX906_QSC_SIZE);

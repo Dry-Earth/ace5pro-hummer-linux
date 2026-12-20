@@ -1576,7 +1576,7 @@
 		vddl-supply = <&vreg_l5m_1p8>;
 
 		orientation = <0>;
-		rotation = <90>;
+		rotation = <270>;
 
 		pinctrl-0 = <&cam4_default>, <&cam_front_reset_default>;
 		pinctrl-names = "default";
