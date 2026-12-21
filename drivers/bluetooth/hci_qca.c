@@ -80,6 +80,23 @@ static bool wcn7850_tmel_load = true;
 module_param(wcn7850_tmel_load, bool, 0644);
 MODULE_PARM_DESC(wcn7850_tmel_load, "Load the WCN7850 TMEL patch before activating HCI");
 
+/* Factory TMEL download tunables (writable at runtime for the next bind):
+ * optional Peri patch-config command (0xfff0/07, value 0..3; -1 = skip),
+ * pause between ELF segments in microseconds, and wait for the class-3
+ * TMEL-ready notification in milliseconds.
+ */
+static int wcn7850_tmel_config = -1;
+module_param(wcn7850_tmel_config, int, 0644);
+MODULE_PARM_DESC(wcn7850_tmel_config, "TMEL Peri patch-config value (-1 omit, 0..3 send 0xfff0/07)");
+
+static int wcn7850_tmel_delay_us = 2000;
+module_param(wcn7850_tmel_delay_us, int, 0644);
+MODULE_PARM_DESC(wcn7850_tmel_delay_us, "Pause in microseconds between TMEL ELF segments");
+
+static int wcn7850_tmel_ready_ms = 5000;
+module_param(wcn7850_tmel_ready_ms, int, 0644);
+MODULE_PARM_DESC(wcn7850_tmel_ready_ms, "Wait in milliseconds for the TMEL class-3 ready notification");
+
 /* The working hummer WCN7861 port uses raw 0x31 Peri frames with a 2 ms
  * pause per TLV/NVM segment and a 300 ms silence drain after commands.
  * Keep the older Pad 4 state machine behind a switch.
@@ -1595,9 +1612,10 @@ static int qca_peach_peri_cmd(struct hci_uart *hu, const u8 *cmd, size_t len,
 }
 
 /* Download a Peri TLV/NVM image for subsystem @core without waiting for
- * per-segment replies: 243 bytes per frame, 2 ms between frames and 1 s
- * after the last one.  core 0 is Peri, core 3 is TMEL. */
-static int qca_peach_peri_tlv(struct hci_uart *hu, const char *name, u8 core)
+ * per-segment replies: 243 bytes per frame, @delay_us between frames and
+ * 1 s after the last one.  core 0 is Peri, core 3 is TMEL. */
+static int qca_peach_peri_tlv(struct hci_uart *hu, const char *name, u8 core,
+			      unsigned int delay_us)
 {
 	const struct firmware *fw;
 	u8 packet[8 + 243];
@@ -1626,8 +1644,11 @@ static int qca_peach_peri_tlv(struct hci_uart *hu, const char *name, u8 core)
 		ret = qca_peach_peri_send(hu, packet, size + 8);
 		if (ret)
 			break;
-		wait_for_completion_timeout(&qca_peri_rx,
-					    msecs_to_jiffies(last ? 1000 : 2));
+		if (last)
+			wait_for_completion_timeout(&qca_peri_rx,
+						    msecs_to_jiffies(1000));
+		else if (delay_us)
+			usleep_range(delay_us, delay_us + 200);
 	}
 	release_firmware(fw);
 	return ret;
@@ -1687,12 +1708,12 @@ static int qca_peach_setup(struct hci_uart *hu,
 		if (ret)
 			goto err;
 
-		ret = qca_peach_peri_tlv(hu, "qca/brhperifw20.tlv", 0);
+		ret = qca_peach_peri_tlv(hu, "qca/brhperifw20.tlv", 0, 2000);
 		bt_dev_info(hu->hdev, "Peach raw Peri patch: %d", ret);
 		if (ret)
 			goto err;
 
-		ret = qca_peach_peri_tlv(hu, "qca/brhperinv20.bin", 0);
+		ret = qca_peach_peri_tlv(hu, "qca/brhperinv20.bin", 0, 2000);
 		bt_dev_info(hu->hdev, "Peach raw Peri NVM: %d", ret);
 		if (ret)
 			goto err;
@@ -1752,15 +1773,31 @@ static int qca_peach_setup(struct hci_uart *hu,
 						    vret, p->reply_len);
 					if (vret == 0 && p->reply_len >= 24 &&
 					    p->reply[10] == 3) {
+						if (wcn7850_tmel_config >= 0) {
+							u8 cfg[11] = { 0x31, 0x00,
+								       0xf0, 0xff,
+								       0x06, 0x07 };
+							u32 val = wcn7850_tmel_config;
+
+							memcpy(cfg + 6, &val, 4);
+							ret = qca_peach_peri_cmd(hu,
+										 cfg,
+										 sizeof(cfg),
+										 2000);
+							bt_dev_info(hu->hdev,
+								    "Peach TMEL patch config %u: %d",
+								    val, ret);
+						}
 						ret = qca_peach_peri_tlv(hu,
 									 "qca/tmel_peach_20.elf",
-									 3);
+									 3,
+									 max_t(int, wcn7850_tmel_delay_us, 0));
 						bt_dev_info(hu->hdev,
 							    "Peach TMEL patch: %d",
 							    ret);
 						if (!ret) {
 							if (wait_for_completion_timeout(&p->tme_ready,
-											msecs_to_jiffies(5000)))
+											msecs_to_jiffies(max_t(int, wcn7850_tmel_ready_ms, 100))))
 								bt_dev_info(hu->hdev,
 									    "Peach TMEL ready: status %d",
 									    READ_ONCE(p->tme_status));
@@ -1884,11 +1921,12 @@ static int qca_peach_setup(struct hci_uart *hu,
 				ret = vret;
 				goto tmel_legacy;
 			}
-			ret = qca_peach_peri_tlv(hu, "qca/tmel_peach_20.elf", 3);
+			ret = qca_peach_peri_tlv(hu, "qca/tmel_peach_20.elf", 3,
+						 max_t(int, wcn7850_tmel_delay_us, 0));
 			if (ret)
 				goto tmel_legacy;
 			if (!wait_for_completion_timeout(&p->tme_ready,
-							 msecs_to_jiffies(5000))) {
+							 msecs_to_jiffies(max_t(int, wcn7850_tmel_ready_ms, 100)))) {
 				ret = -ETIMEDOUT;
 				goto tmel_legacy;
 			}
