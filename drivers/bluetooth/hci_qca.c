@@ -68,9 +68,9 @@ MODULE_PARM_DESC(wcn7850_peach_debug, "Log WCN7850 Peach Peri type-34 replies");
 /* Wait for a type-34 reply after every TMEL patch packet instead of only
  * the last one (the factory Pad 4 flow only waits for the last).
  */
-static bool wcn7850_tmel_wait = true;
+static bool wcn7850_tmel_wait;
 module_param(wcn7850_tmel_wait, bool, 0644);
-MODULE_PARM_DESC(wcn7850_tmel_wait, "Ack every WCN7850 TMEL patch packet");
+MODULE_PARM_DESC(wcn7850_tmel_wait, "Ack every WCN7850 TMEL patch packet (factory waits only for the last)");
 
 struct pad4_peri_state {
 	spinlock_t lock;
@@ -1713,7 +1713,15 @@ tmel_legacy:
 		static const u8 act_raw[] = { 0x31, 0x00, 0xf1, 0xff, 0x03, 0x00, 0x01, 0x01 };
 		u8 wake = 0xfd;
 
+		/* Put Peri back through reset and the ready notification so
+		 * the legacy activate starts from the same state the working
+		 * reference port leaves it in.
+		 */
+		reinit_completion(&p->ready);
+		pad4_peri_status(hu, 0xfff1, rst, sizeof(rst));
+		wait_for_completion_timeout(&p->ready, msecs_to_jiffies(5000));
 		qca->peach_peri_active = false;
+
 		serdev_device_write(hu->serdev, act_raw, sizeof(act_raw),
 				    MAX_SCHEDULE_TIMEOUT);
 		serdev_device_wait_until_sent(hu->serdev, 0);

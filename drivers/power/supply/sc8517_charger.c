@@ -514,7 +514,7 @@ static bool sc8517_battery_safe(int voltage, int current_ua, int temp, int soc,
 	return health == POWER_SUPPLY_HEALTH_GOOD &&
 		voltage >= SC8517_PACK_MIN_UV && voltage < SC8517_PACK_MAX_UV &&
 		input_uv > 0 && input_uv < SC8517_INPUT_MAX_UV &&
-		temp >= 120 && temp < 430 && soc < 90 &&
+		temp >= 120 && temp < 430 && soc < 95 &&
 		current_ua > -SC8517_CURRENT_TRIP_UA && current_ua < SC8517_CURRENT_TRIP_UA;
 }
 
