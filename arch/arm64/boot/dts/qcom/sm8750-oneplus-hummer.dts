@@ -2317,6 +2317,7 @@
  * wcn7860-pmu power sequencer, which the PMU supplies tie it to.
  */
 &uart14 {
+	pinctrl-names = "default";
 	pinctrl-0 = <&qup_uart14_default &qup_uart14_cts_rts>;
 	status = "okay";
 

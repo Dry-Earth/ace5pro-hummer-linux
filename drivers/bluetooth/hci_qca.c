@@ -1643,10 +1643,10 @@ static int qca_peach_setup(struct hci_uart *hu,
 	bt_dev_info(hu->hdev, "Peach TMEL arbitration: %d (reply %zu)",
 		    ret, p->reply_len);
 	if (ret < 0)
-		goto err;
+		goto tmel_legacy;
 	if (p->reply_len < 11 || p->reply[10] != 3) {
 		ret = -EPROTO;
-		goto err;
+		goto tmel_legacy;
 	}
 	if (ret == 0) {
 		int vret = pad4_peri_status(hu, 0xfff0, tme_version,
@@ -1655,25 +1655,25 @@ static int qca_peach_setup(struct hci_uart *hu,
 			    vret, p->reply_len);
 		if (vret < 0) {
 			ret = vret;
-			goto err;
+			goto tmel_legacy;
 		}
 		ret = request_firmware(&fw, "qca/tmel_peach_20.elf",
 				       &hu->hdev->dev);
 		if (ret)
-			goto err;
+			goto tmel_legacy;
 		ret = pad4_peri_download(hu, fw->data, fw->size,
 					 !wcn7850_tmel_wait, 3);
 		release_firmware(fw);
 		if (ret)
-			goto err;
+			goto tmel_legacy;
 		if (!wait_for_completion_timeout(&p->tme_ready,
 						 msecs_to_jiffies(5000))) {
 			ret = -ETIMEDOUT;
-			goto err;
+			goto tmel_legacy;
 		}
 		if (READ_ONCE(p->tme_status)) {
 			ret = -EIO;
-			goto err;
+			goto tmel_legacy;
 		}
 	}
 
@@ -1687,21 +1687,43 @@ static int qca_peach_setup(struct hci_uart *hu,
 		if (!wait_for_completion_timeout(&p->active,
 						 msecs_to_jiffies(5000))) {
 			ret = -ETIMEDOUT;
-			goto err;
+			goto tmel_legacy;
 		}
 		ret = READ_ONCE(p->active_status);
 		bt_dev_info(hu->hdev, "Peach active status: %d", ret);
 		if (ret != 1 && ret != 0x17 && ret != 0) {
 			ret = -EPROTO;
-			goto err;
+			goto tmel_legacy;
 		}
 	} else if (ret != 0x17) {
 		ret = -EIO;
-		goto err;
+		goto tmel_legacy;
 	}
 
 	qca->peach_peri_active = false;
 	return qca_read_soc_version(hu->hdev, ver, QCA_WCN7850);
+
+tmel_legacy:
+	/* BLE works with the plain HCI core after the Peri patch even when
+	 * TMEL does not acknowledge: fall back to the legacy activation the
+	 * working hummer-mainline-port uses (raw activate, wake, version).
+	 */
+	bt_dev_warn(hu->hdev, "Peach TMEL/activate failed (%d), legacy path", ret);
+	{
+		static const u8 act_raw[] = { 0x31, 0x00, 0xf1, 0xff, 0x03, 0x00, 0x01, 0x01 };
+		u8 wake = 0xfd;
+
+		qca->peach_peri_active = false;
+		serdev_device_write(hu->serdev, act_raw, sizeof(act_raw),
+				    MAX_SCHEDULE_TIMEOUT);
+		serdev_device_wait_until_sent(hu->serdev, 0);
+		msleep(2000);
+		serdev_device_write(hu->serdev, &wake, sizeof(wake),
+				    MAX_SCHEDULE_TIMEOUT);
+		serdev_device_wait_until_sent(hu->serdev, 0);
+		msleep(100);
+		return qca_read_soc_version(hu->hdev, ver, QCA_WCN7850);
+	}
 
 err:
 	qca->peach_peri_active = false;
