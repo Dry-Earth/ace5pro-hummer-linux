@@ -72,11 +72,11 @@ static bool wcn7850_tmel_wait;
 module_param(wcn7850_tmel_wait, bool, 0644);
 MODULE_PARM_DESC(wcn7850_tmel_wait, "Ack every WCN7850 TMEL patch packet (factory waits only for the last)");
 
-/* The working hummer WCN7861 port activates HCI right after the Peri patch,
- * NVM and version reply, without loading the TMEL ELF into subsystem 3.
- * Keep the TMEL loader behind a switch for experiments.
+/* Factory PeriSocInit arbitrates subsystem 3 (TMEL) after the Peri reset
+ * and wake, downloads tmel_peach_20.elf when the controller allows it, and
+ * only then activates the BT subsystem.  Keep a switch for experiments.
  */
-static bool wcn7850_tmel_load;
+static bool wcn7850_tmel_load = true;
 module_param(wcn7850_tmel_load, bool, 0644);
 MODULE_PARM_DESC(wcn7850_tmel_load, "Load the WCN7850 TMEL patch before activating HCI");
 
@@ -1594,9 +1594,10 @@ static int qca_peach_peri_cmd(struct hci_uart *hu, const u8 *cmd, size_t len,
 	return 0;
 }
 
-/* Download a Peri TLV/NVM image without waiting for per-segment replies:
- * 243 bytes per frame, 2 ms between frames and 1 s after the last one. */
-static int qca_peach_peri_tlv(struct hci_uart *hu, const char *name)
+/* Download a Peri TLV/NVM image for subsystem @core without waiting for
+ * per-segment replies: 243 bytes per frame, 2 ms between frames and 1 s
+ * after the last one.  core 0 is Peri, core 3 is TMEL. */
+static int qca_peach_peri_tlv(struct hci_uart *hu, const char *name, u8 core)
 {
 	const struct firmware *fw;
 	u8 packet[8 + 243];
@@ -1617,7 +1618,7 @@ static int qca_peach_peri_tlv(struct hci_uart *hu, const char *name)
 		packet[3] = 0xff;
 		packet[4] = size + 3;
 		packet[5] = 0x06;
-		packet[6] = 0x00;
+		packet[6] = core;
 		packet[7] = size;
 		memcpy(packet + 8, fw->data + off, size);
 
@@ -1677,6 +1678,7 @@ static int qca_peach_setup(struct hci_uart *hu,
 		static const u8 act_raw[] = { 0x31, 0x00, 0xf1, 0xff,
 					      0x03, 0x00, 0x01, 0x01 };
 		u8 wake = 0xfd;
+		int sret;
 
 		qca->peach_peri_active = true;
 
@@ -1685,12 +1687,12 @@ static int qca_peach_setup(struct hci_uart *hu,
 		if (ret)
 			goto err;
 
-		ret = qca_peach_peri_tlv(hu, "qca/brhperifw20.tlv");
+		ret = qca_peach_peri_tlv(hu, "qca/brhperifw20.tlv", 0);
 		bt_dev_info(hu->hdev, "Peach raw Peri patch: %d", ret);
 		if (ret)
 			goto err;
 
-		ret = qca_peach_peri_tlv(hu, "qca/brhperinv20.bin");
+		ret = qca_peach_peri_tlv(hu, "qca/brhperinv20.bin", 0);
 		bt_dev_info(hu->hdev, "Peach raw Peri NVM: %d", ret);
 		if (ret)
 			goto err;
@@ -1700,10 +1702,89 @@ static int qca_peach_setup(struct hci_uart *hu,
 		if (ret)
 			goto err;
 
-		ret = qca_peach_peri_cmd(hu, act_raw, sizeof(act_raw), 2000);
-		bt_dev_info(hu->hdev, "Peach raw Peri activate: %d", ret);
+		/* Factory PeriSocInit: WakeUpSoC after the Peri reset/ready,
+		 * then TmelSocInit before ActivateSS.  Without the wake the
+		 * raw activate frame is ignored by the controller.
+		 */
+		ret = qca_peach_peri_send(hu, &wake, sizeof(wake));
 		if (ret)
 			goto err;
+		msleep(50);
+
+		ret = pad4_peri_status(hu, 0xfff0, version, sizeof(version));
+		bt_dev_info(hu->hdev, "Peach Peri version: %d (reply %zu)",
+			    ret, p->reply_len);
+		if (ret < 0)
+			goto err;
+
+		if (wcn7850_tmel_load) {
+			reinit_completion(&p->tme_ready);
+			WRITE_ONCE(p->tme_status, 0xff);
+			sret = pad4_peri_status(hu, 0xfff0, tme, sizeof(tme));
+			bt_dev_info(hu->hdev,
+				    "Peach TMEL arbitration: %d (reply %zu)",
+				    sret, p->reply_len);
+			if (sret >= 0 && p->reply_len >= 11 &&
+			    p->reply[10] == 3) {
+				if (sret == 0) {
+					int vret;
+
+					vret = pad4_peri_status(hu, 0xfff0,
+								tme_version,
+								sizeof(tme_version));
+					bt_dev_info(hu->hdev,
+						    "Peach TMEL version: %d (reply %zu)",
+						    vret, p->reply_len);
+					if (vret == 0 && p->reply_len >= 24 &&
+					    p->reply[10] == 3) {
+						ret = qca_peach_peri_tlv(hu,
+									 "qca/tmel_peach_20.elf",
+									 3);
+						bt_dev_info(hu->hdev,
+							    "Peach TMEL patch: %d",
+							    ret);
+						if (!ret) {
+							if (wait_for_completion_timeout(&p->tme_ready,
+											msecs_to_jiffies(5000)))
+								bt_dev_info(hu->hdev,
+									    "Peach TMEL ready: status %d",
+									    READ_ONCE(p->tme_status));
+							else
+								bt_dev_info(hu->hdev,
+									    "Peach TMEL patch: no class-3 notification");
+						}
+					} else {
+						bt_dev_info(hu->hdev,
+							    "Peach TMEL version: unexpected reply, skipping");
+					}
+				} else if (sret == 5 || sret == 6) {
+					bt_dev_info(hu->hdev,
+						    "Peach TMEL not patched by BT (status %d)",
+						    sret);
+				} else {
+					bt_dev_info(hu->hdev,
+						    "Peach TMEL arbitration: unknown status %d",
+						    sret);
+				}
+			} else {
+				bt_dev_info(hu->hdev,
+					    "Peach TMEL arbitration: unexpected reply, skipping");
+			}
+		}
+
+		/* ActivateSS(BT_SS=1, HCI_ACTION_POWER_ON=1). */
+		reinit_completion(&p->active);
+		WRITE_ONCE(p->active_status, 0xff);
+		ret = qca_peach_peri_send(hu, act_raw, sizeof(act_raw));
+		if (ret)
+			goto err;
+		if (wait_for_completion_timeout(&p->active,
+						msecs_to_jiffies(3000)))
+			bt_dev_info(hu->hdev, "Peach activate status: %d",
+				    READ_ONCE(p->active_status));
+		else
+			bt_dev_info(hu->hdev, "Peach activate: no class-2 notification");
+		msleep(100);
 
 		ret = qca_peach_peri_send(hu, &wake, sizeof(wake));
 		if (ret)
@@ -1788,13 +1869,7 @@ static int qca_peach_setup(struct hci_uart *hu,
 				ret = vret;
 				goto tmel_legacy;
 			}
-			ret = request_firmware(&fw, "qca/tmel_peach_20.elf",
-					       &hu->hdev->dev);
-			if (ret)
-				goto tmel_legacy;
-			ret = pad4_peri_download(hu, fw->data, fw->size,
-						 !wcn7850_tmel_wait, 3);
-			release_firmware(fw);
+			ret = qca_peach_peri_tlv(hu, "qca/tmel_peach_20.elf", 3);
 			if (ret)
 				goto tmel_legacy;
 			if (!wait_for_completion_timeout(&p->tme_ready,
