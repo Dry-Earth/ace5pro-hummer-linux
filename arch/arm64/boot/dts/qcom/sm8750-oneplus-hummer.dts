@@ -18,6 +18,7 @@
 
 #include <dt-bindings/firmware/qcom,scm.h>
 #include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/interrupt-controller/irq.h>
 #include <dt-bindings/input/linux-event-codes.h>
 #include <dt-bindings/leds/common.h>
 #include <dt-bindings/media/video-interfaces.h>
@@ -2425,5 +2426,26 @@
 		compatible = "ti,bq28z610";
 		reg = <0x55>;
 		status = "fail-needs-probe";
+	};
+};
+
+/*
+ * The SC8517 SuperVOOC charge pump on hub i2c8 @0x69; the WCD939x D+/D-
+ * mux routes the connector pair to its PHY while a session runs. The OPLUS
+ * vendor node at the same address is not built and stays disabled.
+ */
+&master_vphy_sc8517 {
+	status = "disabled";
+};
+
+&i2c_hub_8 {
+	charge_pump: charger@69 {
+		compatible = "southchip,sc8517";
+		reg = <0x69>;
+		interrupts-extended = <&tlmm 163 IRQ_TYPE_EDGE_FALLING>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&charging_inter_active>;
+		fuel-gauge = <&fuel_gauge>;
+		mux-states = <&wcd_usbss 1>;
 	};
 };
