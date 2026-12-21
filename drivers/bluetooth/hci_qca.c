@@ -1697,19 +1697,34 @@ static int qca_peach_setup(struct hci_uart *hu,
 		if (ret)
 			goto err;
 
-		ret = qca_peach_peri_cmd(hu, rst_raw, sizeof(rst_raw), 3000);
-		bt_dev_info(hu->hdev, "Peach raw Peri reset: %d", ret);
+		reinit_completion(&p->ready);
+		WRITE_ONCE(p->ready_status, 0xff);
+		ret = qca_peach_peri_send(hu, rst_raw, sizeof(rst_raw));
+		bt_dev_info(hu->hdev, "Peach raw Peri reset send: %d", ret);
 		if (ret)
 			goto err;
+		if (!wait_for_completion_timeout(&p->ready,
+						 msecs_to_jiffies(5000))) {
+			bt_dev_info(hu->hdev,
+				    "Peach Peri reset: no class-3 ready notification");
+			ret = -ETIMEDOUT;
+			goto err;
+		}
+		bt_dev_info(hu->hdev, "Peach Peri ready: status %d",
+			    READ_ONCE(p->ready_status));
+		if (READ_ONCE(p->ready_status)) {
+			ret = -EIO;
+			goto err;
+		}
 
-		/* Factory PeriSocInit: WakeUpSoC after the Peri reset/ready,
-		 * then TmelSocInit before ActivateSS.  Without the wake the
-		 * raw activate frame is ignored by the controller.
+		/* Factory PeriSocInit: WakeUpSoC right after the Peri
+		 * reset/ready, then TmelSocInit before ActivateSS.  Send the
+		 * wake through the HCI UART tx queue as the working Pad 4
+		 * path does; a direct serdev write was not answered.
 		 */
-		ret = qca_peach_peri_send(hu, &wake, sizeof(wake));
+		ret = pad4_peri_wake(hu);
 		if (ret)
 			goto err;
-		msleep(50);
 
 		ret = pad4_peri_status(hu, 0xfff0, version, sizeof(version));
 		bt_dev_info(hu->hdev, "Peach Peri version: %d (reply %zu)",
