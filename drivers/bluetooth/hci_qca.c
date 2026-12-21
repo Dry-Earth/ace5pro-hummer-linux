@@ -97,6 +97,23 @@ static int wcn7850_tmel_ready_ms = 5000;
 module_param(wcn7850_tmel_ready_ms, int, 0644);
 MODULE_PARM_DESC(wcn7850_tmel_ready_ms, "Wait in milliseconds for the TMEL class-3 ready notification");
 
+/* Post-activation diagnostics (writable at runtime for the next bind):
+ * send a raw HCI command through serdev after activation (bit0 version
+ * 0xfc00, bit1 reset 0x0c03), optionally change the host baud rate, and
+ * log every UART RX chunk.
+ */
+static int wcn7850_after_act_raw;
+module_param(wcn7850_after_act_raw, int, 0644);
+MODULE_PARM_DESC(wcn7850_after_act_raw, "Send raw HCI version/reset after activate (bit0 version, bit1 reset)");
+
+static int wcn7850_post_act_baud;
+module_param(wcn7850_post_act_baud, int, 0644);
+MODULE_PARM_DESC(wcn7850_post_act_baud, "Host UART baud rate to set after activate (0 keep)");
+
+static bool wcn7850_dbg_rx;
+module_param(wcn7850_dbg_rx, bool, 0644);
+MODULE_PARM_DESC(wcn7850_dbg_rx, "Log every WCN7850 UART RX chunk");
+
 /* The working hummer WCN7861 port uses raw 0x31 Peri frames with a 2 ms
  * pause per TLV/NVM segment and a 300 ms silence drain after commands.
  * Keep the older Pad 4 state machine behind a switch.
@@ -1900,6 +1917,29 @@ static int qca_peach_setup(struct hci_uart *hu,
 		msleep(100);
 
 		qca->peach_peri_active = false;
+
+		if (wcn7850_post_act_baud) {
+			serdev_device_set_baudrate(hu->serdev,
+						   wcn7850_post_act_baud);
+			hu->oper_speed = wcn7850_post_act_baud;
+			bt_dev_info(hu->hdev, "Post-activate host baud %d",
+				    wcn7850_post_act_baud);
+			msleep(20);
+		}
+		if (wcn7850_after_act_raw) {
+			static const u8 ver_cmd[] = { 0x01, 0x00, 0xfc, 0x01, 0x19 };
+			static const u8 rst_cmd[] = { 0x01, 0x03, 0x0c, 0x00 };
+
+			if (wcn7850_after_act_raw & 1) {
+				bt_dev_info(hu->hdev, "Sending raw HCI version");
+				qca_peach_peri_send(hu, ver_cmd, sizeof(ver_cmd));
+			}
+			if (wcn7850_after_act_raw & 2) {
+				bt_dev_info(hu->hdev, "Sending raw HCI reset");
+				qca_peach_peri_send(hu, rst_cmd, sizeof(rst_cmd));
+			}
+			msleep(300);
+		}
 		return qca_read_soc_version(hu->hdev, ver, QCA_WCN7850);
 	}
 
@@ -2082,6 +2122,10 @@ static int qca_recv(struct hci_uart *hu, const void *data, int count)
 
 	if (!test_bit(HCI_UART_REGISTERED, &hu->flags))
 		return -EUNATCH;
+
+	if (wcn7850_dbg_rx)
+		bt_dev_info(hu->hdev, "RX chunk (%d): %*ph",
+			    count, min(count, 64), data);
 
 	qca->rx_skb = h4_recv_buf(hu, qca->rx_skb, data, count,
 				  qca_recv_pkts, ARRAY_SIZE(qca_recv_pkts));
