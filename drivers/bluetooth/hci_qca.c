@@ -1611,24 +1611,19 @@ static int qca_peach_peri_cmd(struct hci_uart *hu, const u8 *cmd, size_t len,
 	return 0;
 }
 
-/* Download a Peri TLV/NVM image for subsystem @core without waiting for
- * per-segment replies: 243 bytes per frame, @delay_us between frames and
- * 1 s after the last one.  core 0 is Peri, core 3 is TMEL. */
-static int qca_peach_peri_tlv(struct hci_uart *hu, const char *name, u8 core,
-			      unsigned int delay_us)
+/* Download an image for subsystem @core without waiting for per-segment
+ * replies: 243 bytes per frame, @delay_us between frames and 1 s after the
+ * last one.  core 0 is Peri, core 3 is TMEL. */
+static int qca_peach_peri_blob(struct hci_uart *hu, const u8 *data,
+			       size_t total, u8 core, unsigned int delay_us)
 {
-	const struct firmware *fw;
 	u8 packet[8 + 243];
 	size_t off;
 	int ret;
 
-	ret = request_firmware(&fw, name, &hu->hdev->dev);
-	if (ret)
-		return ret;
-
-	for (off = 0; off < fw->size; off += 243) {
-		size_t size = min_t(size_t, 243, fw->size - off);
-		bool last = off + size == fw->size;
+	for (off = 0; off < total; off += 243) {
+		size_t size = min_t(size_t, 243, total - off);
+		bool last = off + size == total;
 
 		packet[0] = 0x31;
 		packet[1] = 0x00;
@@ -1638,18 +1633,79 @@ static int qca_peach_peri_tlv(struct hci_uart *hu, const char *name, u8 core,
 		packet[5] = 0x06;
 		packet[6] = core;
 		packet[7] = size;
-		memcpy(packet + 8, fw->data + off, size);
+		memcpy(packet + 8, data + off, size);
 
 		reinit_completion(&qca_peri_rx);
 		ret = qca_peach_peri_send(hu, packet, size + 8);
 		if (ret)
-			break;
+			return ret;
 		if (last)
 			wait_for_completion_timeout(&qca_peri_rx,
 						    msecs_to_jiffies(1000));
 		else if (delay_us)
 			usleep_range(delay_us, delay_us + 200);
 	}
+	return 0;
+}
+
+static int qca_peach_peri_tlv(struct hci_uart *hu, const char *name, u8 core,
+			      unsigned int delay_us)
+{
+	const struct firmware *fw;
+	int ret;
+
+	ret = request_firmware(&fw, name, &hu->hdev->dev);
+	if (ret)
+		return ret;
+
+	ret = qca_peach_peri_blob(hu, fw->data, fw->size, core, delay_us);
+	release_firmware(fw);
+	return ret;
+}
+
+/* The stock Peri NVM file leaves tag 17 byte 1 (the HCI UART baud rate)
+ * at 0xfd; the factory HAL patches it to the host baud rate (like btqca.c
+ * does data[1] = user_baud_rate).  Without this the controller comes up
+ * after ActivateSS at a bogus baud rate and HCI stays silent.
+ */
+static int qca_peach_peri_nvm(struct hci_uart *hu, const char *name)
+{
+	const struct firmware *fw;
+	u8 *buf;
+	size_t off;
+	int ret;
+
+	ret = request_firmware(&fw, name, &hu->hdev->dev);
+	if (ret)
+		return ret;
+
+	buf = kmemdup(fw->data, fw->size, GFP_KERNEL);
+	if (!buf) {
+		release_firmware(fw);
+		return -ENOMEM;
+	}
+
+	off = 4;
+	while (off + 12 <= fw->size) {
+		u16 tag = get_unaligned_le16(buf + off);
+		u16 len = get_unaligned_le16(buf + off + 2);
+		u8 *data = buf + off + 12;
+
+		if (off + 12 + len > fw->size)
+			break;
+		if (tag == EDL_TAG_ID_HCI && len >= 2) {
+			bt_dev_info(hu->hdev,
+				    "Peach Peri NVM tag17 baud %#02x -> %#02x",
+				    data[1], QCA_BAUDRATE_8000000);
+			data[1] = QCA_BAUDRATE_8000000;
+		} else if (tag == EDL_TAG_ID_DEEP_SLEEP && len >= 1) {
+			data[0] |= 0x01;
+		}
+		off += 12 + len;
+	}
+
+	ret = qca_peach_peri_blob(hu, buf, fw->size, 0, 2000);
+	kfree(buf);
 	release_firmware(fw);
 	return ret;
 }
@@ -1713,7 +1769,7 @@ static int qca_peach_setup(struct hci_uart *hu,
 		if (ret)
 			goto err;
 
-		ret = qca_peach_peri_tlv(hu, "qca/brhperinv20.bin", 0, 2000);
+		ret = qca_peach_peri_nvm(hu, "qca/brhperinv20.bin");
 		bt_dev_info(hu->hdev, "Peach raw Peri NVM: %d", ret);
 		if (ret)
 			goto err;
@@ -1867,11 +1923,7 @@ static int qca_peach_setup(struct hci_uart *hu,
 		if (ret)
 			goto err;
 
-		ret = request_firmware(&fw, "qca/brhperinv20.bin", &hu->hdev->dev);
-		if (ret)
-			goto err;
-		ret = pad4_peri_download(hu, fw->data, fw->size, false, 0);
-		release_firmware(fw);
+		ret = qca_peach_peri_nvm(hu, "qca/brhperinv20.bin");
 		if (ret)
 			goto err;
 
