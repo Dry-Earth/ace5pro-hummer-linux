@@ -16,6 +16,7 @@
 
 /dts-v1/;
 
+#include <dt-bindings/firmware/qcom,scm.h>
 #include <dt-bindings/gpio/gpio.h>
 #include <dt-bindings/input/linux-event-codes.h>
 #include <dt-bindings/leds/common.h>
@@ -347,6 +348,16 @@
 	};
 
 	reserved-memory {
+		/* Four MiB shared with MPSS, below the secure-world reservation. */
+		rmtfs_mem: rmtfs@d7c00000 {
+			compatible = "qcom,rmtfs-mem";
+			reg = <0x0 0xd7c00000 0x0 0x400000>;
+			no-map;
+
+			qcom,client-id = <1>;
+			qcom,vmid = <QCOM_SCM_VMID_MSS_MSA>;
+		};
+
 		/* The splash the bootloader scans out, splash_region downstream. */
 		cont_splash_mem: cont-splash@fc800000 {
 			reg = <0x0 0xfc800000 0x0 0x2b00000>;
@@ -1840,6 +1851,12 @@
 
 /* The WCN7860 Bluetooth UART (uart14, QUPv3 SE6) lives on QUPv3 2. */
 &qupv3_2 {
+	status = "okay";
+};
+
+&ipa {
+	firmware-name = "qcom/sm8750/oneplus/hummer/ipa_fws.mdt";
+
 	status = "okay";
 };
 
