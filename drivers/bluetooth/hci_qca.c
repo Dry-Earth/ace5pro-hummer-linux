@@ -72,6 +72,14 @@ static bool wcn7850_tmel_wait;
 module_param(wcn7850_tmel_wait, bool, 0644);
 MODULE_PARM_DESC(wcn7850_tmel_wait, "Ack every WCN7850 TMEL patch packet (factory waits only for the last)");
 
+/* The working hummer WCN7861 port activates HCI right after the Peri patch,
+ * NVM and version reply, without loading the TMEL ELF into subsystem 3.
+ * Keep the TMEL loader behind a switch for experiments.
+ */
+static bool wcn7850_tmel_load;
+module_param(wcn7850_tmel_load, bool, 0644);
+MODULE_PARM_DESC(wcn7850_tmel_load, "Load the WCN7850 TMEL patch before activating HCI");
+
 struct pad4_peri_state {
 	spinlock_t lock;
 	struct completion cmd_done, ready, active, tme_ready;
@@ -1554,7 +1562,6 @@ static int qca_peach_setup(struct hci_uart *hu,
 	static const u8 version[] = { 5, 0 };
 	static const u8 tme[] = { 8, 3, 0 };
 	static const u8 tme_version[] = { 5, 3 };
-	static const u8 activate[] = { 0, 1, 1 };
 	u8 baud[] = { 0x31, 0x00, 0xf1, 0xff, 0x02, 0x02,
 		      QCA_BAUDRATE_8000000 };
 	struct qca_data *qca = hu->priv;
@@ -1596,7 +1603,7 @@ static int qca_peach_setup(struct hci_uart *hu,
 	}
 
 	if (ret == 0) {
-		ret = request_firmware(&fw, "qca/brhperifw20.mbn", &hu->hdev->dev);
+		ret = request_firmware(&fw, "qca/brhperifw20.tlv", &hu->hdev->dev);
 		if (ret)
 			goto err;
 		ret = pad4_peri_download(hu, fw->data, fw->size, true, 0);
@@ -1638,66 +1645,80 @@ static int qca_peach_setup(struct hci_uart *hu,
 	if (ret < 0)
 		goto err;
 
-	reinit_completion(&p->tme_ready);
-	ret = pad4_peri_status(hu, 0xfff0, tme, sizeof(tme));
-	bt_dev_info(hu->hdev, "Peach TMEL arbitration: %d (reply %zu)",
-		    ret, p->reply_len);
-	if (ret < 0)
-		goto tmel_legacy;
-	if (p->reply_len < 11 || p->reply[10] != 3) {
-		ret = -EPROTO;
-		goto tmel_legacy;
-	}
-	if (ret == 0) {
-		int vret = pad4_peri_status(hu, 0xfff0, tme_version,
-					    sizeof(tme_version));
-		bt_dev_info(hu->hdev, "Peach TMEL version: %d (reply %zu)",
-			    vret, p->reply_len);
-		if (vret < 0) {
-			ret = vret;
+	if (wcn7850_tmel_load) {
+		reinit_completion(&p->tme_ready);
+		ret = pad4_peri_status(hu, 0xfff0, tme, sizeof(tme));
+		bt_dev_info(hu->hdev, "Peach TMEL arbitration: %d (reply %zu)",
+			    ret, p->reply_len);
+		if (ret < 0)
 			goto tmel_legacy;
-		}
-		ret = request_firmware(&fw, "qca/tmel_peach_20.elf",
-				       &hu->hdev->dev);
-		if (ret)
-			goto tmel_legacy;
-		ret = pad4_peri_download(hu, fw->data, fw->size,
-					 !wcn7850_tmel_wait, 3);
-		release_firmware(fw);
-		if (ret)
-			goto tmel_legacy;
-		if (!wait_for_completion_timeout(&p->tme_ready,
-						 msecs_to_jiffies(5000))) {
-			ret = -ETIMEDOUT;
-			goto tmel_legacy;
-		}
-		if (READ_ONCE(p->tme_status)) {
-			ret = -EIO;
-			goto tmel_legacy;
-		}
-	}
-
-	reinit_completion(&p->active);
-	ret = pad4_peri_status(hu, 0xfff1, activate, sizeof(activate));
-	bt_dev_info(hu->hdev, "Peach activate: %d (reply %zu)",
-		    ret, p->reply_len);
-	if (ret < 0)
-		goto err;
-	if (ret == 0) {
-		if (!wait_for_completion_timeout(&p->active,
-						 msecs_to_jiffies(5000))) {
-			ret = -ETIMEDOUT;
-			goto tmel_legacy;
-		}
-		ret = READ_ONCE(p->active_status);
-		bt_dev_info(hu->hdev, "Peach active status: %d", ret);
-		if (ret != 1 && ret != 0x17 && ret != 0) {
+		if (p->reply_len < 11 || p->reply[10] != 3) {
 			ret = -EPROTO;
 			goto tmel_legacy;
 		}
-	} else if (ret != 0x17) {
-		ret = -EIO;
-		goto tmel_legacy;
+		if (ret == 0) {
+			int vret = pad4_peri_status(hu, 0xfff0, tme_version,
+						    sizeof(tme_version));
+			bt_dev_info(hu->hdev, "Peach TMEL version: %d (reply %zu)",
+				    vret, p->reply_len);
+			if (vret < 0) {
+				ret = vret;
+				goto tmel_legacy;
+			}
+			ret = request_firmware(&fw, "qca/tmel_peach_20.elf",
+					       &hu->hdev->dev);
+			if (ret)
+				goto tmel_legacy;
+			ret = pad4_peri_download(hu, fw->data, fw->size,
+						 !wcn7850_tmel_wait, 3);
+			release_firmware(fw);
+			if (ret)
+				goto tmel_legacy;
+			if (!wait_for_completion_timeout(&p->tme_ready,
+							 msecs_to_jiffies(5000))) {
+				ret = -ETIMEDOUT;
+				goto tmel_legacy;
+			}
+			if (READ_ONCE(p->tme_status)) {
+				ret = -EIO;
+				goto tmel_legacy;
+			}
+		}
+	}
+
+	/* Same activation as the working hummer WCN7861 bring-up: raw
+	 * 0xfff1 activate, short event drain, IBS wake, then HCI version.
+	 * The HCI core answers without any TMEL ELF load.
+	 */
+	reinit_completion(&p->active);
+	{
+		static const u8 act_raw[] = { 0x31, 0x00, 0xf1, 0xff,
+					      0x03, 0x00, 0x01, 0x01 };
+		u8 wake = 0xfd;
+		int wret;
+
+		wret = serdev_device_write(hu->serdev, act_raw, sizeof(act_raw),
+					   MAX_SCHEDULE_TIMEOUT);
+		if (wret != sizeof(act_raw)) {
+			ret = wret < 0 ? wret : -EIO;
+			goto err;
+		}
+		serdev_device_wait_until_sent(hu->serdev, 0);
+		if (wait_for_completion_timeout(&p->active,
+						msecs_to_jiffies(300)))
+			bt_dev_info(hu->hdev, "Peach activate status: %d",
+				    READ_ONCE(p->active_status));
+		else
+			bt_dev_info(hu->hdev, "Peach activate: no class-2 notification");
+		msleep(200);
+		wret = serdev_device_write(hu->serdev, &wake, sizeof(wake),
+					   MAX_SCHEDULE_TIMEOUT);
+		if (wret != sizeof(wake)) {
+			ret = wret < 0 ? wret : -EIO;
+			goto err;
+		}
+		serdev_device_wait_until_sent(hu->serdev, 0);
+		msleep(100);
 	}
 
 	qca->peach_peri_active = false;
