@@ -268,6 +268,11 @@ struct qca_data {
 	struct completion peri_probe_done;
 	u8 peri_probe_cmd;
 	struct pad4_peri_state peri;
+	/* WCN7861/Peach peripheral bring-up (ported factory flow). */
+	struct completion peri2_done, peri2_ready;
+	u16 peri2_opcode;
+	u8 peri2_subopcode, peri2_status, peri2_ssid, peri2_notify, peri2_state;
+	bool peri2_supported, peri2_mode;
 	wait_queue_head_t suspend_wait_q;
 	enum qca_memdump_states memdump_state;
 	struct mutex hci_memdump_lock;
@@ -1228,6 +1233,14 @@ static int qca_ibs_wake_ind(struct hci_dev *hdev, struct sk_buff *skb)
 static int qca_ibs_wake_ack(struct hci_dev *hdev, struct sk_buff *skb)
 {
 	struct hci_uart *hu = hci_get_drvdata(hdev);
+	struct qca_data *qca = hu->priv;
+
+	if (qca->peri2_state == 1) {
+		qca->peri2_state = 0;
+		complete(&qca->peri2_done);
+		kfree_skb(skb);
+		return 0;
+	}
 
 	BT_DBG("hu %p recv hci ibs cmd 0x%x", hu, HCI_IBS_WAKE_ACK);
 
@@ -1511,6 +1524,62 @@ static int qca_recv_event(struct hci_dev *hdev, struct sk_buff *skb)
 
 static DECLARE_COMPLETION(qca_peri_rx);
 
+#define QCA_PERI_NOTIFY_NONE		0
+#define QCA_PERI_NOTIFY_PATCH		1
+#define QCA_PERI_NOTIFY_ACTIVATE	2
+#define QCA_PERI_NOTIFY_TME		3
+
+/* WCN7861/Peach peripheral replies (ported factory flow). */
+static int qca_peri2_recv(struct hci_dev *hdev, struct sk_buff *skb)
+{
+	struct hci_uart *hu = hci_get_drvdata(hdev);
+	struct qca_data *qca = hu->priv;
+	const u8 *data = skb->data;
+
+	if (skb->len < 7 || data[0] || data[1] != 0xff || data[3] != 0xf0)
+		goto free;
+
+	if ((qca->peri2_notify == QCA_PERI_NOTIFY_PATCH &&
+	     data[4] == 3 && data[5] == 0 && data[6] == 0) ||
+	    (qca->peri2_notify == QCA_PERI_NOTIFY_TME &&
+	     data[4] == 3 && data[5] == 0 && data[6] == 3) ||
+	    (qca->peri2_notify == QCA_PERI_NOTIFY_ACTIVATE &&
+	     data[4] == 2 && data[5] == 1 && data[6] == 1))
+		complete(&qca->peri2_ready);
+
+	if (qca->peri2_state != 2)
+		goto free;
+
+	/* Activate uses command status, followed by an async notification. */
+	if (qca->peri2_opcode == 0xfff1 && qca->peri2_subopcode == 0 &&
+	    skb->len >= 9 && data[4] == 0 &&
+	    get_unaligned_le16(data + 7) == 0xfff1) {
+		qca->peri2_status = data[5];
+		complete(&qca->peri2_done);
+		goto free;
+	}
+
+	if (skb->len < 10 || data[4] != 1 ||
+	    get_unaligned_le16(data + 6) != qca->peri2_opcode ||
+	    data[9] != qca->peri2_subopcode)
+		goto free;
+
+	if (qca->peri2_opcode == 0xfff0) {
+		if (skb->len < 11 || data[10] != qca->peri2_ssid)
+			goto free;
+		if (data[9] == 5)
+			qca->peri2_supported = !data[8] && skb->len >= 24 &&
+				get_unaligned_le32(data + 11) == 0x21 &&
+				get_unaligned_le16(data + 17) == 0x200 &&
+				get_unaligned_le32(data + 19) == 0x40210200;
+	}
+	qca->peri2_status = data[8];
+	complete(&qca->peri2_done);
+free:
+	kfree_skb(skb);
+	return 0;
+}
+
 /* Factory HAL ReadHciPeriEvent: 34, route, event, payload-length, payload.
  * Keep these private transport replies away from the Bluetooth HCI core.
  * Shared by the WCN7860 Pad 4 Peri protocol and the WCN7850 Peach setup.
@@ -1521,6 +1590,9 @@ static int qca_recv_peri_probe(struct hci_dev *hdev, struct sk_buff *skb)
 	struct qca_data *qca = hu->priv;
 	struct pad4_peri_state *p = &qca->peri;
 	unsigned long flags;
+
+	if (qca->peri2_mode)
+		return qca_peri2_recv(hdev, skb);
 
 	if ((qca->peach_peri_active ||
 	     (pad4_peri_load_fw && qca->peri_probe_active)) &&
@@ -1728,6 +1800,263 @@ static int qca_peach_peri_nvm(struct hci_uart *hu, const char *name)
 	ret = qca_peach_peri_blob(hu, buf, fw->size, 0, 2000);
 	kfree(buf);
 	release_firmware(fw);
+	return ret;
+}
+
+#define QCA_PERI2_PATCHED	0x17
+
+static int qca_peri2_request(struct hci_uart *hu, const u8 *cmd,
+			     size_t len, unsigned int speed, bool wait)
+{
+	struct qca_data *qca = hu->priv;
+	struct sk_buff *skb;
+	int ret = 0;
+
+	skb = bt_skb_alloc(len, GFP_KERNEL);
+	if (!skb)
+		return -ENOMEM;
+	skb_put_data(skb, cmd, len);
+	reinit_completion(&qca->peri2_done);
+	qca->peri2_opcode = get_unaligned_le16(cmd + 2);
+	qca->peri2_subopcode = cmd[5];
+	qca->peri2_ssid = len > 6 ? cmd[6] : 0;
+	qca->peri2_status = 0xff;
+	qca->peri2_state = 2;
+	if (speed)
+		hci_uart_set_flow_control(hu, true);
+	skb_queue_tail(&qca->txq, skb);
+	hci_uart_tx_wakeup(hu);
+	if (speed) {
+		ret = hci_uart_wait_until_sent(hu);
+		if (ret) {
+			hci_uart_set_flow_control(hu, false);
+			return ret;
+		}
+		serdev_device_wait_until_sent(hu->serdev,
+					      msecs_to_jiffies(100));
+		msleep(20);
+		ret = serdev_device_set_baudrate(hu->serdev, speed);
+		hci_uart_set_flow_control(hu, false);
+		if (ret != speed)
+			return -EINVAL;
+	}
+	if (!wait)
+		return 0;
+	ret = wait_for_completion_timeout(&qca->peri2_done,
+					  msecs_to_jiffies(3000));
+	qca->peri2_state = 0;
+	return ret ? qca->peri2_status : -ETIMEDOUT;
+}
+
+static int qca_peri2_download(struct hci_uart *hu, const char *name, int type)
+{
+	const struct firmware *fw;
+	u8 cmd[243 + 8] = { 0x31, 0, 0xf0, 0xff, 0, 6, 0, 0 };
+	u8 *data;
+	bool nvm = type == 1, tme = type == 2;
+	size_t offset, len;
+	int ret;
+
+	ret = request_firmware(&fw, name, &hu->hdev->dev);
+	if (ret)
+		return ret;
+	if (fw->size < 24 || fw->size > 65536 ||
+	    (tme ? (fw->data[0] != 0x7f || fw->data[1] != 'E' ||
+		    fw->data[2] != 'L' || fw->data[3] != 'F' ||
+		    fw->data[4] != 1 || fw->data[5] != 1) :
+	     (fw->data[0] != (nvm ? 2 : 1) ||
+	      (get_unaligned_le32(fw->data) >> 8) != fw->size - 4 ||
+	      (!nvm && (get_unaligned_le16(fw->data + 16) != 0x21 ||
+			get_unaligned_le16(fw->data + 18) != 0x200 ||
+			fw->data[14] != 3))))) {
+		ret = -EINVAL;
+		goto release;
+	}
+	cmd[6] = tme ? 3 : 0;
+	data = kmemdup(fw->data, fw->size, GFP_KERNEL);
+	if (!data) {
+		ret = -ENOMEM;
+		goto release;
+	}
+	if (nvm) {
+		for (offset = 4; offset < fw->size; offset += 12 + len) {
+			u16 tag;
+
+			if (fw->size - offset < 12) {
+				ret = -EINVAL;
+				goto free;
+			}
+			tag = get_unaligned_le16(data + offset);
+			len = get_unaligned_le16(data + offset + 2);
+			if (len > fw->size - offset - 12 ||
+			    ((tag == 17 || tag == 27) && len < 2)) {
+				ret = -EINVAL;
+				goto free;
+			}
+			if (tag == 17)
+				data[offset + 13] = QCA_BAUDRATE_8000000;
+			if (tag == 27)
+				data[offset + 13] |= 1;
+		}
+	}
+	for (offset = 0; offset < fw->size; offset += len) {
+		len = min_t(size_t, 243, fw->size - offset);
+		cmd[4] = len + 3;
+		cmd[7] = len;
+		memcpy(cmd + 8, data + offset, len);
+		ret = qca_peri2_request(hu, cmd, len + 8, 0,
+					nvm || offset + len == fw->size);
+		if (ret)
+			break;
+	}
+free:
+	kfree(data);
+release:
+	release_firmware(fw);
+	return ret;
+}
+
+static int qca_peri2_wake(struct hci_uart *hu)
+{
+	struct qca_data *qca = hu->priv;
+	int ret;
+
+	reinit_completion(&qca->peri2_done);
+	qca->peri2_state = 1;
+	ret = send_hci_ibs_cmd(HCI_IBS_WAKE_IND, hu);
+	if (ret)
+		return ret;
+	hci_uart_tx_wakeup(hu);
+	if (!wait_for_completion_timeout(&qca->peri2_done,
+					 msecs_to_jiffies(100)))
+		bt_dev_dbg(hu->hdev, "Peach Peri wake: no IBS ack");
+	qca->peri2_state = 0;
+	return 0;
+}
+
+static int qca_peri2_setup(struct hci_uart *hu)
+{
+	static const u8 version[] = { 0x31, 0x00, 0xf0, 0xff, 0x02, 0x05, 0x00 };
+	static const u8 baud[] = { 0x31, 0x00, 0xf1, 0xff, 0x02, 0x02, 0x15 };
+	static const u8 tme_version[] = { 0x31, 0, 0xf0, 0xff, 2, 5, 3 };
+	static const u8 tme[] = { 0x31, 0, 0xf0, 0xff, 3, 8, 3, 0 };
+	static const u8 activate[] = { 0x31, 0, 0xf1, 0xff, 3, 0, 1, 1 };
+	static const u8 reset[] = { 0x31, 0, 0xf1, 0xff, 1, 3 };
+	static const u8 arbitrate[] = { 0x31, 0x00, 0xf0, 0xff, 0x03, 0x08, 0x00, 0x00 };
+	struct qca_data *qca = hu->priv;
+	int ret;
+
+	init_completion(&qca->peri2_done);
+	init_completion(&qca->peri2_ready);
+	qca->peri2_notify = QCA_PERI_NOTIFY_NONE;
+	qca->peri2_mode = true;
+
+	ret = qca_peri2_wake(hu);
+	if (ret)
+		goto out;
+	ret = qca_peri2_request(hu, version, sizeof(version), 0, true);
+	bt_dev_info(hu->hdev, "Peach Peri version: %d", ret);
+	if (ret)
+		goto out;
+	if (!qca->peri2_supported) {
+		ret = -ENODEV;
+		goto out;
+	}
+	ret = qca_peri2_request(hu, baud, sizeof(baud), 8000000, true);
+	bt_dev_info(hu->hdev, "Peach Peri baud: %d", ret);
+	if (ret != 1) {
+		ret = ret ? ret : -EIO;
+		goto out;
+	}
+	hu->oper_speed = 8000000;
+	ret = qca_peri2_request(hu, arbitrate, sizeof(arbitrate), 0, true);
+	bt_dev_info(hu->hdev, "Peach Peri arbitration: %d", ret);
+	if (ret == QCA_PERI2_PATCHED)
+		goto patched;
+	if (ret)
+		goto out;
+	ret = qca_peri2_download(hu, "qca/brhperifw20.tlv", 0);
+	if (ret) {
+		bt_dev_info(hu->hdev, "Peach Peri patch: %d", ret);
+		goto out;
+	}
+	ret = qca_peri2_download(hu, "qca/brhperinv20.bin", 1);
+	if (ret) {
+		bt_dev_info(hu->hdev, "Peach Peri NVM: %d", ret);
+		goto out;
+	}
+	qca->peri2_notify = QCA_PERI_NOTIFY_PATCH;
+	ret = qca_peri2_request(hu, reset, sizeof(reset), 0, true);
+	if (ret)
+		goto out;
+	ret = wait_for_completion_timeout(&qca->peri2_ready,
+					  msecs_to_jiffies(3000));
+	qca->peri2_notify = QCA_PERI_NOTIFY_NONE;
+	if (!ret) {
+		ret = -ETIMEDOUT;
+		goto out;
+	}
+patched:
+	ret = qca_peri2_wake(hu);
+	if (ret)
+		goto out;
+	if (wcn7850_tmel_load) {
+		ret = qca_peri2_request(hu, tme, sizeof(tme), 0, true);
+		bt_dev_info(hu->hdev, "Peach Peri TMEL arbitration: %d", ret);
+		if (ret == 0 || ret == QCA_PERI2_PATCHED) {
+			bool patched = ret == QCA_PERI2_PATCHED;
+
+			qca->peri2_supported = false;
+			ret = qca_peri2_request(hu, tme_version,
+						sizeof(tme_version), 0, true);
+			bt_dev_info(hu->hdev, "Peach Peri TMEL version: %d", ret);
+			if (ret || !qca->peri2_supported) {
+				ret = ret < 0 ? ret : -ENODEV;
+				goto out;
+			}
+			if (!patched) {
+				reinit_completion(&qca->peri2_ready);
+				qca->peri2_notify = QCA_PERI_NOTIFY_TME;
+				ret = qca_peri2_download(hu, "qca/tmel_peach_20.elf", 2);
+				bt_dev_info(hu->hdev, "Peach Peri TMEL patch: %d", ret);
+				if (ret)
+					goto out;
+				ret = wait_for_completion_timeout(&qca->peri2_ready,
+								  msecs_to_jiffies(3000));
+				qca->peri2_notify = QCA_PERI_NOTIFY_NONE;
+				if (!ret) {
+					ret = -ETIMEDOUT;
+					goto out;
+				}
+				bt_dev_info(hu->hdev, "Peach Peri TMEL ready");
+			}
+		} else if (ret != 5 && ret != 6) {
+			ret = ret < 0 ? ret : -EOPNOTSUPP;
+			goto out;
+		} else {
+			bt_dev_info(hu->hdev, "Peach Peri TMEL skipped (%d)", ret);
+		}
+	}
+	reinit_completion(&qca->peri2_ready);
+	qca->peri2_notify = QCA_PERI_NOTIFY_ACTIVATE;
+	ret = qca_peri2_request(hu, activate, sizeof(activate), 0, true);
+	bt_dev_info(hu->hdev, "Peach Peri activate ack: %d", ret);
+	if (ret == QCA_PERI2_PATCHED) {
+		ret = 0;
+	} else if (!ret) {
+		ret = wait_for_completion_timeout(&qca->peri2_ready,
+						  msecs_to_jiffies(3000)) ?
+			0 : -ETIMEDOUT;
+	}
+	qca->peri2_notify = QCA_PERI_NOTIFY_NONE;
+	if (!ret)
+		bt_dev_info(hu->hdev, "Peach Peri activate ready");
+out:
+	qca->peri2_state = 0;
+	qca->peri2_notify = QCA_PERI_NOTIFY_NONE;
+	qca->peri2_mode = false;
+	if (ret)
+		bt_dev_err(hu->hdev, "Peach Peri setup failed: %d", ret);
 	return ret;
 }
 
@@ -2949,6 +3278,14 @@ retry:
 	 */
 	clear_bit(QCA_POWERING_OFF, &qca->flags);
 
+	if (wcn7850_peach_setup && wcn7850_peri_raw &&
+	    soc_type == QCA_WCN7850 &&
+	    of_machine_is_compatible("oneplus,hummer")) {
+		ret = qca_peri2_setup(hu);
+		if (ret)
+			goto out;
+	}
+
 	switch (soc_type) {
 	case QCA_WCN3950:
 	case QCA_WCN3988:
@@ -2989,10 +3326,16 @@ retry:
 	if (speed) {
 		qca_baudrate = qca_get_baudrate_value(speed);
 		if (skip_oper_speed) {
-			hu->oper_speed = qca_get_speed(hu, QCA_INIT_SPEED);
-			ret = qca_peach_setup(hu, &ver);
-			if (ret)
-				goto out;
+			/* The peripheral protocol already selected the 8 Mbps
+			 * operating rate before Bluetooth setup.  Keep the NVM
+			 * HCI tag at that rate too.
+			 */
+			if (!wcn7850_peri_raw) {
+				hu->oper_speed = qca_get_speed(hu, QCA_INIT_SPEED);
+				ret = qca_peach_setup(hu, &ver);
+				if (ret)
+					goto out;
+			}
 		} else {
 			ret = qca_set_speed(hu, QCA_OPER_SPEED);
 			if (ret)

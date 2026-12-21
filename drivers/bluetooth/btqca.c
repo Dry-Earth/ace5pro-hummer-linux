@@ -449,7 +449,7 @@ static int qca_tlv_check_data(struct hci_dev *hdev,
 				 * onto controller side, unless the
 				 * board runs without it.
 				 */
-				if (!config->no_ibs)
+				if (!config->no_ibs && !config->brahma)
 					tlv_nvm->data[0] |= 0x80;
 
 				/* UART Baud Rate */
@@ -462,6 +462,15 @@ static int qca_tlv_check_data(struct hci_dev *hdev,
 				break;
 
 			case EDL_TAG_ID_DEEP_SLEEP:
+				if (config->brahma) {
+					/* WCN7861 stores the IBS enable bit in
+					 * the second byte.
+					 */
+					if (tag_len < 2)
+						return -EINVAL;
+					tlv_nvm->data[1] |= 0x01;
+					break;
+				}
 				if (tag_len < 1)
 					return -EINVAL;
 
@@ -491,7 +500,7 @@ static int qca_tlv_check_data(struct hci_dev *hdev,
 
 static int qca_tlv_send_segment(struct hci_dev *hdev, int seg_size,
 				const u8 *data, enum qca_tlv_dnld_mode mode,
-				enum qca_btsoc_type soc_type)
+				enum qca_btsoc_type soc_type, bool pace)
 {
 	struct sk_buff *skb;
 	struct edl_event_hdr *edl;
@@ -506,9 +515,21 @@ static int qca_tlv_send_segment(struct hci_dev *hdev, int seg_size,
 	cmd[1] = seg_size;
 	memcpy(cmd + 2, data, seg_size);
 
-	if (mode == QCA_SKIP_EVT_VSE_CC || mode == QCA_SKIP_EVT_VSE)
-		return __hci_cmd_send(hdev, EDL_PATCH_CMD_OPCODE, seg_size + 2,
-				      cmd);
+	if (mode == QCA_SKIP_EVT_VSE_CC || mode == QCA_SKIP_EVT_VSE) {
+		int err;
+
+		err = __hci_cmd_send(hdev, EDL_PATCH_CMD_OPCODE, seg_size + 2,
+				     cmd);
+		/* Peach/WCN7861 runs the TLV download at the 8 Mbps operating
+		 * rate selected by the peripheral protocol.  Pace
+		 * unacknowledged segments so the final synchronous command is
+		 * not queued behind the whole rampatch while its fixed HCI
+		 * command timer is already running.
+		 */
+		if (!err && pace)
+			usleep_range(24000, 25000);
+		return err;
+	}
 
 	/* Unlike other SoC's sending version command response as payload to
 	 * VSE event. WCN3991 sends version command response as a payload to
@@ -680,7 +701,8 @@ static int qca_download_firmware(struct hci_dev *hdev,
 		}
 
 		ret = qca_tlv_send_segment(hdev, segsize, segment,
-					   config->dnld_mode, soc_type);
+					   config->dnld_mode, soc_type,
+					   config->brahma);
 		if (ret)
 			goto out;
 
@@ -836,6 +858,11 @@ int qca_uart_setup(struct hci_dev *hdev, uint8_t baudrate,
 	bt_dev_info(hdev, "QCA controller version 0x%08x", soc_ver);
 
 	config.user_baud_rate = baudrate;
+	if (soc_type == QCA_WCN7850 &&
+	    le32_to_cpu(ver.product_id) == 0x21 &&
+	    le32_to_cpu(ver.soc_id) == 0x40210200 &&
+	    le16_to_cpu(ver.rom_ver) == 0x0200)
+		config.brahma = true;
 
 	/* Firmware files to download are based on ROM version.
 	 * ROM version is derived from last two bytes of soc_ver.
