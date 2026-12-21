@@ -65,6 +65,13 @@ static bool wcn7850_peach_debug;
 module_param(wcn7850_peach_debug, bool, 0644);
 MODULE_PARM_DESC(wcn7850_peach_debug, "Log WCN7850 Peach Peri type-34 replies");
 
+/* Wait for a type-34 reply after every TMEL patch packet instead of only
+ * the last one (the factory Pad 4 flow only waits for the last).
+ */
+static bool wcn7850_tmel_wait = true;
+module_param(wcn7850_tmel_wait, bool, 0644);
+MODULE_PARM_DESC(wcn7850_tmel_wait, "Ack every WCN7850 TMEL patch packet");
+
 struct pad4_peri_state {
 	spinlock_t lock;
 	struct completion cmd_done, ready, active, tme_ready;
@@ -1654,7 +1661,8 @@ static int qca_peach_setup(struct hci_uart *hu,
 				       &hu->hdev->dev);
 		if (ret)
 			goto err;
-		ret = pad4_peri_download(hu, fw->data, fw->size, true, 3);
+		ret = pad4_peri_download(hu, fw->data, fw->size,
+					 !wcn7850_tmel_wait, 3);
 		release_firmware(fw);
 		if (ret)
 			goto err;
