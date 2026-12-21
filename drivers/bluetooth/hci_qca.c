@@ -80,6 +80,14 @@ static bool wcn7850_tmel_load;
 module_param(wcn7850_tmel_load, bool, 0644);
 MODULE_PARM_DESC(wcn7850_tmel_load, "Load the WCN7850 TMEL patch before activating HCI");
 
+/* The working hummer WCN7861 port uses raw 0x31 Peri frames with a 2 ms
+ * pause per TLV/NVM segment and a 300 ms silence drain after commands.
+ * Keep the older Pad 4 state machine behind a switch.
+ */
+static bool wcn7850_peri_raw = true;
+module_param(wcn7850_peri_raw, bool, 0644);
+MODULE_PARM_DESC(wcn7850_peri_raw, "Use the raw paced WCN7861 Peri setup");
+
 struct pad4_peri_state {
 	spinlock_t lock;
 	struct completion cmd_done, ready, active, tme_ready;
@@ -1554,6 +1562,76 @@ static int qca_recv_peri_probe(struct hci_dev *hdev, struct sk_buff *skb)
  * Without the TMEL step the HCI core stays silent at 8 Mbps (0xfc00 and
  * 0xfc48 both time out).
  */
+static int qca_peach_peri_send(struct hci_uart *hu, const void *data, size_t len)
+{
+	ssize_t written;
+
+	written = serdev_device_write(hu->serdev, data, len,
+				      MAX_SCHEDULE_TIMEOUT);
+	if (written != len)
+		return written < 0 ? written : -EIO;
+	serdev_device_wait_until_sent(hu->serdev, 0);
+	return 0;
+}
+
+/* Send one raw Peri frame and drain its notifications until 300 ms of
+ * silence (the raw WCN7861 bring-up protocol). */
+static int qca_peach_peri_cmd(struct hci_uart *hu, const u8 *cmd, size_t len,
+			      unsigned int timeout_ms)
+{
+	int ret;
+
+	reinit_completion(&qca_peri_rx);
+	ret = qca_peach_peri_send(hu, cmd, len);
+	if (ret || !timeout_ms)
+		return ret;
+
+	while (wait_for_completion_timeout(&qca_peri_rx,
+					  msecs_to_jiffies(timeout_ms))) {
+		reinit_completion(&qca_peri_rx);
+		timeout_ms = 300;
+	}
+	return 0;
+}
+
+/* Download a Peri TLV/NVM image without waiting for per-segment replies:
+ * 243 bytes per frame, 2 ms between frames and 1 s after the last one. */
+static int qca_peach_peri_tlv(struct hci_uart *hu, const char *name)
+{
+	const struct firmware *fw;
+	u8 packet[8 + 243];
+	size_t off;
+	int ret;
+
+	ret = request_firmware(&fw, name, &hu->hdev->dev);
+	if (ret)
+		return ret;
+
+	for (off = 0; off < fw->size; off += 243) {
+		size_t size = min_t(size_t, 243, fw->size - off);
+		bool last = off + size == fw->size;
+
+		packet[0] = 0x31;
+		packet[1] = 0x00;
+		packet[2] = 0xf0;
+		packet[3] = 0xff;
+		packet[4] = size + 3;
+		packet[5] = 0x06;
+		packet[6] = 0x00;
+		packet[7] = size;
+		memcpy(packet + 8, fw->data + off, size);
+
+		reinit_completion(&qca_peri_rx);
+		ret = qca_peach_peri_send(hu, packet, size + 8);
+		if (ret)
+			break;
+		wait_for_completion_timeout(&qca_peri_rx,
+					    msecs_to_jiffies(last ? 1000 : 2));
+	}
+	release_firmware(fw);
+	return ret;
+}
+
 static int qca_peach_setup(struct hci_uart *hu,
 			   struct qca_btsoc_version *ver)
 {
@@ -1590,6 +1668,51 @@ static int qca_peach_setup(struct hci_uart *hu,
 		return -ETIMEDOUT;
 	}
 	bt_dev_info(hu->hdev, "PERI UART running at 8000000 baud");
+
+	if (wcn7850_peri_raw) {
+		static const u8 arb_raw[] = { 0x31, 0x00, 0xf0, 0xff,
+					      0x03, 0x08, 0x00, 0x00 };
+		static const u8 rst_raw[] = { 0x31, 0x00, 0xf1, 0xff,
+					      0x01, 0x03 };
+		static const u8 act_raw[] = { 0x31, 0x00, 0xf1, 0xff,
+					      0x03, 0x00, 0x01, 0x01 };
+		u8 wake = 0xfd;
+
+		qca->peach_peri_active = true;
+
+		ret = qca_peach_peri_cmd(hu, arb_raw, sizeof(arb_raw), 2000);
+		bt_dev_info(hu->hdev, "Peach raw Peri arbitration: %d", ret);
+		if (ret)
+			goto err;
+
+		ret = qca_peach_peri_tlv(hu, "qca/brhperifw20.tlv");
+		bt_dev_info(hu->hdev, "Peach raw Peri patch: %d", ret);
+		if (ret)
+			goto err;
+
+		ret = qca_peach_peri_tlv(hu, "qca/brhperinv20.bin");
+		bt_dev_info(hu->hdev, "Peach raw Peri NVM: %d", ret);
+		if (ret)
+			goto err;
+
+		ret = qca_peach_peri_cmd(hu, rst_raw, sizeof(rst_raw), 3000);
+		bt_dev_info(hu->hdev, "Peach raw Peri reset: %d", ret);
+		if (ret)
+			goto err;
+
+		ret = qca_peach_peri_cmd(hu, act_raw, sizeof(act_raw), 2000);
+		bt_dev_info(hu->hdev, "Peach raw Peri activate: %d", ret);
+		if (ret)
+			goto err;
+
+		ret = qca_peach_peri_send(hu, &wake, sizeof(wake));
+		if (ret)
+			goto err;
+		msleep(100);
+
+		qca->peach_peri_active = false;
+		return qca_read_soc_version(hu->hdev, ver, QCA_WCN7850);
+	}
 
 	qca->peach_peri_active = true;
 	ret = pad4_peri_status(hu, 0xfff0, arb, sizeof(arb));
