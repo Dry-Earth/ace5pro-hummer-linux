@@ -1384,18 +1384,23 @@ static int panel_hummer_aa590_prepare(struct drm_panel *panel)
 	return 0;
 }
 
-static int panel_hummer_aa590_unprepare(struct drm_panel *panel)
+static int panel_hummer_aa590_disable(struct drm_panel *panel)
 {
 	struct panel_hummer_aa590 *ctx = to_panel_hummer_aa590(panel);
-	struct device *dev = &ctx->dsi->dev;
 	int ret;
-
-	ctx->panel_on = false;
 
 	ret = panel_hummer_aa590_off(ctx);
 	if (ret < 0)
-		dev_err(dev, "Failed to un-initialize panel: %d\n", ret);
+		dev_err(&ctx->dsi->dev, "Failed to un-initialize panel: %d\n", ret);
 
+	return ret;
+}
+
+static int panel_hummer_aa590_unprepare(struct drm_panel *panel)
+{
+	struct panel_hummer_aa590 *ctx = to_panel_hummer_aa590(panel);
+
+	ctx->panel_on = false;
 	gpiod_set_value_cansleep(ctx->reset_gpio, 1);
 	regulator_bulk_disable(ARRAY_SIZE(ctx->supplies), ctx->supplies);
 
@@ -1505,6 +1510,7 @@ static int panel_hummer_aa590_get_modes(struct drm_panel *panel,
 
 static const struct drm_panel_funcs panel_hummer_aa590_panel_funcs = {
 	.prepare = panel_hummer_aa590_prepare,
+	.disable = panel_hummer_aa590_disable,
 	.unprepare = panel_hummer_aa590_unprepare,
 	.get_modes = panel_hummer_aa590_get_modes,
 };

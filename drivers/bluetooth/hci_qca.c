@@ -53,6 +53,18 @@ static bool pad4_peri_load_fw;
 module_param(pad4_peri_load_fw, bool, 0400);
 MODULE_PARM_DESC(pad4_peri_load_fw, "Experimental exact-factory Pad 4 Peri RAM firmware load");
 
+/* WCN7850 (Peach) bring-up: the sideband Peri setup can be turned off to
+ * fall back to the standard HCI QCA_SET_BAUDRATE path, and its replies
+ * logged raw. Both are writable at runtime for the next rebind.
+ */
+static bool wcn7850_peach_setup = true;
+module_param(wcn7850_peach_setup, bool, 0644);
+MODULE_PARM_DESC(wcn7850_peach_setup, "Run the WCN7850 Peach Peri sideband setup");
+
+static bool wcn7850_peach_debug;
+module_param(wcn7850_peach_debug, bool, 0644);
+MODULE_PARM_DESC(wcn7850_peach_debug, "Log WCN7850 Peach Peri type-34 replies");
+
 struct pad4_peri_state {
 	spinlock_t lock;
 	struct completion cmd_done, ready, active, tme_ready;
@@ -1505,6 +1517,9 @@ static int qca_recv_peri_probe(struct hci_dev *hdev, struct sk_buff *skb)
 		    skb->data[9] == READ_ONCE(qca->peri_probe_cmd))
 			complete(&qca->peri_probe_done);
 	}
+	if (wcn7850_peach_debug)
+		bt_dev_info(hdev, "Peach Peri RX (%u bytes): %*ph",
+			    skb->len, min_t(unsigned int, skb->len, 128), skb->data);
 	qca_peri_patch_loaded = skb->len >= 11 && skb->data[10] == 0x17;
 	complete(&qca_peri_rx);
 
@@ -2501,7 +2516,7 @@ retry:
 		if (ret)
 			goto out;
 	}
-	skip_oper_speed = soc_type == QCA_WCN7850 &&
+	skip_oper_speed = wcn7850_peach_setup && soc_type == QCA_WCN7850 &&
 		le32_to_cpu(ver.product_id) == 0x21 &&
 		le32_to_cpu(ver.soc_id) == 0x40210200 &&
 		le16_to_cpu(ver.rom_ver) == 0x0200;
