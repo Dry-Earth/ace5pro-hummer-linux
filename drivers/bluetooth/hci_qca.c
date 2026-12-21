@@ -114,6 +114,10 @@ static bool wcn7850_dbg_rx;
 module_param(wcn7850_dbg_rx, bool, 0644);
 MODULE_PARM_DESC(wcn7850_dbg_rx, "Log every WCN7850 UART RX chunk");
 
+static bool wcn7850_post_act_wake = true;
+module_param(wcn7850_post_act_wake, bool, 0644);
+MODULE_PARM_DESC(wcn7850_post_act_wake, "Send the 0xfd IBS wake after activate");
+
 /* The working hummer WCN7861 port uses raw 0x31 Peri frames with a 2 ms
  * pause per TLV/NVM segment and a 300 ms silence drain after commands.
  * Keep the older Pad 4 state machine behind a switch.
@@ -1911,10 +1915,12 @@ static int qca_peach_setup(struct hci_uart *hu,
 			bt_dev_info(hu->hdev, "Peach activate: no class-2 notification");
 		msleep(100);
 
-		ret = qca_peach_peri_send(hu, &wake, sizeof(wake));
-		if (ret)
-			goto err;
-		msleep(100);
+		if (wcn7850_post_act_wake) {
+			ret = qca_peach_peri_send(hu, &wake, sizeof(wake));
+			if (ret)
+				goto err;
+			msleep(100);
+		}
 
 		qca->peach_peri_active = false;
 
