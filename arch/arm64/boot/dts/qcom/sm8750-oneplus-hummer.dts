@@ -302,6 +302,9 @@
 						       2400000 1900000 1400000
 						       900000>;
 
+		/* The pack fuel gauge on hub i2c1; probed by the charger, as on erhai. */
+		oneplus,fuel-gauge = <&fuel_gauge>;
+
 		/*
 		 * The pack fuel gauge of the EU units (stock gauge-id 2);
 		 * the others have only the PMIC's gauge. The driver probes
@@ -2407,3 +2410,20 @@
 };
 
 #include "oplus_chg/oplus-chg-24811.dtsi"
+
+/*
+ * The OPLUS v2 vendor stack is not built for hummer; its gauge node at the
+ * same address stays disabled and the mainline bq27xxx driver reads the
+ * pack gauge (TI BQ28Z610, 2S) for qcom_battmgr instead.
+ */
+&oplus_ext_gauge {
+	status = "disabled";
+};
+
+&i2c_hub_1 {
+	fuel_gauge: fuel-gauge@55 {
+		compatible = "ti,bq28z610";
+		reg = <0x55>;
+		status = "fail-needs-probe";
+	};
+};
