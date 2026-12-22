@@ -1848,6 +1848,8 @@ static int qca_peri2_request(struct hci_uart *hu, const u8 *cmd,
 	return ret ? qca->peri2_status : -ETIMEDOUT;
 }
 
+static int qca_peri2_wake(struct hci_uart *hu);
+
 static int qca_peri2_download(struct hci_uart *hu, const char *name, int type)
 {
 	const struct firmware *fw;
