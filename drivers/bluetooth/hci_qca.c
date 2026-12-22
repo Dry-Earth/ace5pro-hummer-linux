@@ -1974,7 +1974,6 @@ int qca_peach_wake(struct hci_uart *hu)
 		return 0;
 	return qca_peri2_wake(hu);
 }
-EXPORT_SYMBOL_GPL(qca_peach_wake);
 
 static int qca_peri2_setup(struct hci_uart *hu)
 {
@@ -1992,6 +1991,7 @@ static int qca_peri2_setup(struct hci_uart *hu)
 	init_completion(&qca->peri2_ready);
 	qca->peri2_notify = QCA_PERI_NOTIFY_NONE;
 	qca->peach = true;
+	hu->qca_peach_wake = qca_peach_wake;
 	qca->peri2_mode = true;
 
 	ret = qca_peri2_wake(hu);

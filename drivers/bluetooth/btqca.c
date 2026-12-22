@@ -579,8 +579,6 @@ out:
 	return err;
 }
 
-int qca_peach_wake(struct hci_uart *hu);
-
 static int qca_wait_for_uart_tx(struct hci_dev *hdev, size_t size)
 {
 	struct hci_uart *hu = hci_get_drvdata(hdev);
@@ -590,7 +588,7 @@ static int qca_wait_for_uart_tx(struct hci_dev *hdev, size_t size)
 	if (!hu->serdev || !hu->oper_speed)
 		return -EOPNOTSUPP;
 	if (hu->oper_speed == 8000000)
-		return qca_peach_wake(hu);
+		return hu->qca_peach_wake ? hu->qca_peach_wake(hu) : 0;
 
 	deadline = jiffies + msecs_to_jiffies(
 		DIV_ROUND_UP_ULL((u64)size * 11000, hu->oper_speed));

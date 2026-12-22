@@ -85,6 +85,9 @@ struct hci_uart {
 
 	u8			alignment;
 	u8			padding;
+
+	/* Optional Peach IBS wake hook for synchronous HCI commands. */
+	int (*qca_peach_wake)(struct hci_uart *hu);
 };
 
 /* HCI_UART proto flag bits */
