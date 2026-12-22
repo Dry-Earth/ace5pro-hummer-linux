@@ -1878,6 +1878,14 @@ static int qca_peri2_download(struct hci_uart *hu, const char *name, int type)
 		ret = -ENOMEM;
 		goto release;
 	}
+	if (tme) {
+		/* Firmware loading can exceed the controller's 40 ms idle
+		 * window; re-wake it before streaming the ELF.
+		 */
+		ret = qca_peri2_wake(hu);
+		if (ret)
+			goto free;
+	}
 	if (nvm) {
 		for (offset = 4; offset < fw->size; offset += 12 + len) {
 			u16 tag;
