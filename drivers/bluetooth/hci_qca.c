@@ -273,6 +273,7 @@ struct qca_data {
 	u16 peri2_opcode;
 	u8 peri2_subopcode, peri2_status, peri2_ssid, peri2_notify, peri2_state;
 	bool peri2_supported, peri2_mode;
+	unsigned long peri_wake_ack_jiffies;
 	wait_queue_head_t suspend_wait_q;
 	enum qca_memdump_states memdump_state;
 	struct mutex hci_memdump_lock;
@@ -1221,6 +1222,24 @@ static int qca_ibs_sleep_ind(struct hci_dev *hdev, struct sk_buff *skb)
 static int qca_ibs_wake_ind(struct hci_dev *hdev, struct sk_buff *skb)
 {
 	struct hci_uart *hu = hci_get_drvdata(hdev);
+	struct qca_data *qca = hu->priv;
+
+	/* During factory Peri setup IBS is disabled, but the controller still
+	 * uses the wake handshake before sending its TLV ACK / class3
+	 * notification.  Ignoring its WAKE_IND makes it retransmit forever.
+	 */
+	if (test_bit(QCA_IBS_DISABLED, &qca->flags) &&
+	    (qca->peri2_mode || qca->peri_probe_active ||
+	     qca->peach_peri_active)) {
+		if (time_after(jiffies, qca->peri_wake_ack_jiffies +
+			       msecs_to_jiffies(20))) {
+			qca->peri_wake_ack_jiffies = jiffies;
+			if (!send_hci_ibs_cmd(HCI_IBS_WAKE_ACK, hu))
+				hci_uart_tx_wakeup(hu);
+		}
+		kfree_skb(skb);
+		return 0;
+	}
 
 	BT_DBG("hu %p recv hci ibs cmd 0x%x", hu, HCI_IBS_WAKE_IND);
 
