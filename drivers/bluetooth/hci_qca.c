@@ -272,7 +272,7 @@ struct qca_data {
 	struct completion peri2_done, peri2_ready;
 	u16 peri2_opcode;
 	u8 peri2_subopcode, peri2_status, peri2_ssid, peri2_notify, peri2_state;
-	bool peri2_supported, peri2_mode;
+	bool peri2_supported, peri2_mode, peach;
 	unsigned long peri_wake_ack_jiffies;
 	wait_queue_head_t suspend_wait_q;
 	enum qca_memdump_states memdump_state;
@@ -1230,7 +1230,7 @@ static int qca_ibs_wake_ind(struct hci_dev *hdev, struct sk_buff *skb)
 	 */
 	if (test_bit(QCA_IBS_DISABLED, &qca->flags) &&
 	    (qca->peri2_mode || qca->peri_probe_active ||
-	     qca->peach_peri_active)) {
+	     qca->peach_peri_active || qca->peach)) {
 		if (time_after(jiffies, qca->peri_wake_ack_jiffies +
 			       msecs_to_jiffies(20))) {
 			qca->peri_wake_ack_jiffies = jiffies;
@@ -1963,6 +1963,19 @@ static int qca_peri2_wake(struct hci_uart *hu)
 	return 0;
 }
 
+/* Wake a sleeping Peach controller before a synchronous HCI command whose
+ * reply is required (e.g. the final unacknowledged TLV patch segment).
+ */
+int qca_peach_wake(struct hci_uart *hu)
+{
+	struct qca_data *qca = hu->priv;
+
+	if (!qca || !qca->peach)
+		return 0;
+	return qca_peri2_wake(hu);
+}
+EXPORT_SYMBOL_GPL(qca_peach_wake);
+
 static int qca_peri2_setup(struct hci_uart *hu)
 {
 	static const u8 version[] = { 0x31, 0x00, 0xf0, 0xff, 0x02, 0x05, 0x00 };
@@ -1978,6 +1991,7 @@ static int qca_peri2_setup(struct hci_uart *hu)
 	init_completion(&qca->peri2_done);
 	init_completion(&qca->peri2_ready);
 	qca->peri2_notify = QCA_PERI_NOTIFY_NONE;
+	qca->peach = true;
 	qca->peri2_mode = true;
 
 	ret = qca_peri2_wake(hu);
