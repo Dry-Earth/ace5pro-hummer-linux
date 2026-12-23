@@ -235,6 +235,8 @@ static int dw9719_power_up(struct dw9719_device *dw9719, bool detect)
 			dw9719->sac_mode = GT9772_DEFAULT_SAC;
 			dw9719->vcm_freq = GT9772_DEFAULT_VCM_FREQ;
 			goto props;
+		case AK7316:
+			return 0;
 		default:
 			break;
 		}
@@ -303,6 +305,8 @@ props:
 			  GT9772_DEFAULT_VCM_PRELOAD, &ret);
 		usleep_range(GT9772_INIT_DELAY_US, GT9772_INIT_DELAY_US + 100);
 		break;
+	case AK7316:
+		return 0;
 	case DW9718S:
 		/* Datasheet says [OCP/UVLO] should be disabled below 2.5V */
 		dw9719->sac_mode &= DW9718S_CONTROL_SAC_MASK;
@@ -462,10 +466,10 @@ static int dw9719_suspend(struct device *dev)
 	struct dw9719_device *dw9719 = to_dw9719_device(sd);
 	int ret;
 	s32 park = dw9719->model == AK7316 ? AK7316_DAC_MIN : 0;
-	s32 current = dw9719->model == AK7316 ? dw9719->focus_pos
-					      : dw9719->ctrls.focus->val;
+	s32 pos = dw9719->model == AK7316 ? dw9719->focus_pos
+					  : dw9719->ctrls.focus->val;
 
-	ret = dw9719_ramp(dw9719, current, park);
+	ret = dw9719_ramp(dw9719, pos, park);
 	if (ret)
 		return ret;
 	if (dw9719->model == AK7316)
