@@ -92,7 +92,9 @@
 #define GT9772_MODE_LOW_BITS		0x04
 #define GT9772_DEFAULT_SAC		4
 #define GT9772_DEFAULT_VCM_FREQ		0x01
-#define GT9772_DEFAULT_VCM_PRELOAD	0x6f
+#define GT9772_DEFAULT_VCM_PRELOAD	0x55
+#define GT9772_POWER_SETTLE_US		10000
+#define GT9772_INIT_DELAY_US		100
 
 #define to_dw9719_device(x) container_of(x, struct dw9719_device, sd)
 
@@ -127,9 +129,11 @@ static int dw9719_power_down(struct dw9719_device *dw9719)
 
 	/*
 	 * Worth engaging the internal SHUTDOWN mode especially due to the
-	 * regulator being potentially shared with other devices.
+	 * regulator being potentially shared with other devices. The GT9772
+	 * has no such control register; its rails alone power it down.
 	 */
-	if (cci_write(dw9719->regmap, reg_pwr, DW9719_SHUTDOWN, NULL))
+	if (dw9719->model != GT9772 &&
+	    cci_write(dw9719->regmap, reg_pwr, DW9719_SHUTDOWN, NULL))
 		dev_err(dw9719->dev, "Error writing to power register\n");
 	return regulator_bulk_disable(ARRAY_SIZE(dw9719->supplies),
 				      dw9719->supplies);
@@ -147,24 +151,36 @@ static int dw9719_power_up(struct dw9719_device *dw9719, bool detect)
 	if (ret)
 		return ret;
 
-	/*
-	 * The GT9772 on hummer needs a few milliseconds after VAF (L7M) comes
-	 * up before it acknowledges I2C; 200us is not enough for the first
-	 * probe after boot, which left the whole camera async notifier stuck.
-	 */
-	fsleep(5000);
+	if (dw9719->model == GT9772) {
+		/*
+		 * The GT9772 needs the VAF rail settled for about 10 ms before
+		 * the initialization writes take effect; it has no STANDBY
+		 * control register to write first (as on the Pad Pro).
+		 */
+		usleep_range(GT9772_POWER_SETTLE_US,
+			     GT9772_POWER_SETTLE_US + 500);
+		ret = 0;
+	} else {
+		/*
+		 * The GT9772 on hummer needs a few milliseconds after VAF (L7M)
+		 * comes up before it acknowledges I2C; 200us is not enough for
+		 * the first probe after boot, which left the whole camera async
+		 * notifier stuck.
+		 */
+		fsleep(5000);
 
-	/*
-	 * Need 100us to transition from SHUTDOWN to STANDBY.
-	 * Jiggle the SCL pin to wake up the device (even when the regulator is
-	 * shared) and wait double the time to be sure, as 100us is not enough
-	 * at least on the DW9718S as found on the motorola-nora smartphone,
-	 * then retry the write.
-	 */
-	cci_write(dw9719->regmap, reg_pwr, DW9719_STANDBY, NULL);
-	/* the jiggle is expected to fail, don't even log that as error */
-	fsleep(200);
-	cci_write(dw9719->regmap, reg_pwr, DW9719_STANDBY, &ret);
+		/*
+		 * Need 100us to transition from SHUTDOWN to STANDBY.
+		 * Jiggle the SCL pin to wake up the device (even when the
+		 * regulator is shared) and wait double the time to be sure, as
+		 * 100us is not enough at least on the DW9718S as found on the
+		 * motorola-nora smartphone, then retry the write.
+		 */
+		cci_write(dw9719->regmap, reg_pwr, DW9719_STANDBY, NULL);
+		/* the jiggle is expected to fail, don't even log that as error */
+		fsleep(200);
+		cci_write(dw9719->regmap, reg_pwr, DW9719_STANDBY, &ret);
+	}
 
 	if (detect) {
 		/* These models do not have an INFO register */
@@ -239,11 +255,15 @@ props:
 	case GT9772:
 		cci_write(dw9719->regmap, GT9772_ADVANCED_MODE,
 			  GT9772_ADVANCED_MODE_KEY, &ret);
+		usleep_range(GT9772_INIT_DELAY_US, GT9772_INIT_DELAY_US + 100);
 		cci_write(dw9719->regmap, DW9719_MODE, GT9772_MODE_LOW_BITS |
 			  (dw9719->sac_mode << GT9772_MODE_SAC_SHIFT), &ret);
+		usleep_range(GT9772_INIT_DELAY_US, GT9772_INIT_DELAY_US + 100);
 		cci_write(dw9719->regmap, DW9719_VCM_FREQ, dw9719->vcm_freq, &ret);
+		usleep_range(GT9772_INIT_DELAY_US, GT9772_INIT_DELAY_US + 100);
 		cci_write(dw9719->regmap, DW9761_VCM_PRELOAD,
 			  GT9772_DEFAULT_VCM_PRELOAD, &ret);
+		usleep_range(GT9772_INIT_DELAY_US, GT9772_INIT_DELAY_US + 100);
 		break;
 	case DW9718S:
 		/* Datasheet says [OCP/UVLO] should be disabled below 2.5V */
