@@ -57,9 +57,9 @@
 #define SC8517_PACK_MAX_UV	9088000
 #define SC8517_INPUT_MAX_UV	9500000
 #define SC8517_POWER_MAX_UW	50000000
-/* Protocol current is in 100 mA units: stay below 50 W at the input ceiling. */
-#define SC8517_CURRENT_MAX	(SC8517_POWER_MAX_UW * 10 / SC8517_INPUT_MAX_UV)
-#define SC8517_CURRENT_TRIP_UA	6000000
+/* Protocol current is in 100 mA units: the stock table's 8 A ceiling. */
+#define SC8517_CURRENT_MAX	80
+#define SC8517_CURRENT_TRIP_UA	9000000
 
 enum sc8517_exchange {
 	SC8517_COMMAND,
@@ -520,15 +520,32 @@ static bool sc8517_battery_safe(int voltage, int current_ua, int temp, int soc,
 
 static u8 sc8517_current_limit(int voltage, int temp, int soc, u8 previous)
 {
-	u8 limit = SC8517_CURRENT_MAX;
+	u8 limit;
 
-	/* Conservative subset of the vendor 2S curve, in 100 mA units. */
-	if (temp >= 350)
-		limit = 30;
-	if (temp < 200 || temp >= 400 || soc >= 75 || voltage >= 8648000)
+	/*
+	 * The stock 24811 SuperVOOC temperature table, in 100 mA units:
+	 * 33 C -> 8 A, 34 -> 7 A, 36 -> 6 A, 37.5 -> 4.5 A, 39 -> 4 A,
+	 * 42 -> 2 A. Above that the safe check stops charging.
+	 */
+	if (temp <= 330)
+		limit = 80;
+	else if (temp <= 340)
+		limit = 70;
+	else if (temp <= 360)
+		limit = 60;
+	else if (temp <= 375)
+		limit = 45;
+	else if (temp <= 390)
+		limit = 40;
+	else if (temp <= 420)
 		limit = 20;
-	if (soc >= 85 || voltage >= 9000000)
+	else
 		limit = 12;
+	/* Keep the taper near full: stock vooc_soc_range is <50 75 85>. */
+	if (soc >= 75 || voltage >= 8648000)
+		limit = min_t(u8, limit, 20);
+	if (soc >= 85 || voltage >= 9000000)
+		limit = min_t(u8, limit, 12);
 	/* Keep the taper when the lower current removes the battery's IR rise. */
 	if (previous)
 		limit = min_t(u8, limit, previous);
