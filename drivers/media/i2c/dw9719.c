@@ -100,9 +100,11 @@
  * The OnePlus Ace 5 Pro / 13R (hummer / giulia) main camera's IMX906 uses
  * an AK7316 (or the protocol-compatible DW9827C) at slave 0x0c, not a
  * GT9772: state 0x02 goes 1, 0, 2, then 0x06=0x40, 0x07=0x08, 0x08=0x01,
- * and the 10-bit DAC is register 0x03 as 16-bit data. The vendor focus loop
- * uses DAC codes 223..864 and walks them in steps of at most ~32 counts.
+ * and the 10-bit DAC is register 0x84 as 16-bit data (0x03 is the ID/store
+ * register). The vendor focus loop uses DAC codes 223..864 and walks them
+ * in steps of at most ~32 counts.
  */
+#define AK7316_REG_DAC			CCI_REG16(0x84)
 #define AK7316_DAC_MIN			223
 #define AK7316_DAC_MAX			864
 #define AK7316_STEP_MAX			32
@@ -370,8 +372,10 @@ static int dw9719_t_focus_abs(struct dw9719_device *dw9719, s32 value)
 					   : DW9719_VCM_CURRENT;
 	int ret;
 
-	if (dw9719->model == AK7316)
+	if (dw9719->model == AK7316) {
 		value = clamp(value, AK7316_DAC_MIN, AK7316_DAC_MAX);
+		reg = AK7316_REG_DAC;
+	}
 
 	ret = dw9719_wait_idle(dw9719);
 	if (ret)
