@@ -224,12 +224,12 @@
 	};
 
 	/*
-	 * JIIOV JV0307 under-display optical fingerprint. The SPI bus belongs
-	 * to QTEE; tee-fp only drives the supply, reset and interrupt and
-	 * exposes /dev/tee_fp.
+	 * OnePlus UFF fingerprint (JIIOV JV0307, stock project 24811). The SPI
+	 * bus belongs to QTEE; the UFF control driver only drives the supply,
+	 * reset and interrupt and exposes /dev/fingerprint_dev.
 	 */
 	fingerprint {
-		compatible = "jiiov,jv0307";
+		compatible = "oneplus,hummer-fingerprint";
 
 		/* Stock drives GPIO 78 active high (pinctrl default is low). */
 		reset-gpios = <&tlmm 78 GPIO_ACTIVE_HIGH>;

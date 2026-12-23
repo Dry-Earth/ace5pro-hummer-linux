@@ -367,9 +367,15 @@ static const struct uff_fp_data infiniti_data = {
 	.min_uV = 3200000, .max_uV = 3200000,
 };
 
+/* Factory project 24811: PM8550B L14 at 3.008 V, active-high reset. */
+static const struct uff_fp_data hummer_data = {
+	.min_uV = 3008000, .max_uV = 3008000,
+};
+
 static const struct of_device_id uff_fp_of_match[] = {
 	{ .compatible = "oneplus,aston-fingerprint", .data = &aston_data },
 	{ .compatible = "oneplus,infiniti-fingerprint", .data = &infiniti_data },
+	{ .compatible = "oneplus,hummer-fingerprint", .data = &hummer_data },
 	{ }
 };
 MODULE_DEVICE_TABLE(of, uff_fp_of_match);
