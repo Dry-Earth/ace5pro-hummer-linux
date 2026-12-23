@@ -1296,9 +1296,9 @@
 		};
 	};
 
-	/* Autofocus: Giantec GT9772, driven as a DW9719-family VCM. */
+	/* Autofocus: AK7316 (DW9827C-compatible), at CCI0 master 1 slave 0x18. */
 	cam_rear_vcm: actuator@c {
-		compatible = "giantec,gt9772";
+		compatible = "asahi-kasei,ak7316";
 		reg = <0x0c>;
 
 		/* Stock cam_vaf L7M and cam_vio L5M; dw9719 switches both. */

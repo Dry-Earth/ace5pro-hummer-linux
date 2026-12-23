@@ -96,6 +96,19 @@
 #define GT9772_POWER_SETTLE_US		10000
 #define GT9772_INIT_DELAY_US		100
 
+/*
+ * The OnePlus Ace 5 Pro / 13R (hummer / giulia) main camera's IMX906 uses
+ * an AK7316 (or the protocol-compatible DW9827C) at slave 0x0c, not a
+ * GT9772: state 0x02 goes 1, 0, 2, then 0x06=0x40, 0x07=0x08, 0x08=0x01,
+ * and the 10-bit DAC is register 0x03 as 16-bit data. The vendor focus loop
+ * uses DAC codes 223..864 and walks them in steps of at most ~32 counts.
+ */
+#define AK7316_DAC_MIN			223
+#define AK7316_DAC_MAX			864
+#define AK7316_STEP_MAX			32
+#define AK7316_STEP_DELAY_US		7000
+#define AK7316_POWER_UP_DELAY_MS	10
+
 #define to_dw9719_device(x) container_of(x, struct dw9719_device, sd)
 
 enum dw9719_model {
@@ -105,6 +118,7 @@ enum dw9719_model {
 	DW9761,
 	DW9800K,
 	GT9772,
+	AK7316,
 };
 
 struct dw9719_device {
@@ -116,6 +130,7 @@ struct dw9719_device {
 	u32 mode_low_bits;
 	u32 sac_mode;
 	u32 vcm_freq;
+	u32 focus_pos;
 
 	struct dw9719_v4l2_ctrls {
 		struct v4l2_ctrl_handler handler;
@@ -131,7 +146,8 @@ static int dw9719_power_down(struct dw9719_device *dw9719)
 	 * Worth engaging the internal SHUTDOWN mode especially due to the
 	 * regulator being potentially shared with other devices.
 	 */
-	if (cci_write(dw9719->regmap, reg_pwr, DW9719_SHUTDOWN, NULL))
+	if (dw9719->model != AK7316 &&
+	    cci_write(dw9719->regmap, reg_pwr, DW9719_SHUTDOWN, NULL))
 		dev_err(dw9719->dev, "Error writing to power register\n");
 	return regulator_bulk_disable(ARRAY_SIZE(dw9719->supplies),
 				      dw9719->supplies);
@@ -148,6 +164,37 @@ static int dw9719_power_up(struct dw9719_device *dw9719, bool detect)
 				    dw9719->supplies);
 	if (ret)
 		return ret;
+
+	if (dw9719->model == AK7316) {
+		static const struct {
+			u8 reg;
+			u8 val;
+		} seq[] = {
+			{ 0x02, 0x01 },
+			{ 0x02, 0x00 },
+			{ 0x02, 0x02 },
+			{ 0x06, 0x40 },
+			{ 0x07, 0x08 },
+			{ 0x08, 0x01 },
+		};
+		unsigned int i;
+
+		msleep(AK7316_POWER_UP_DELAY_MS);
+		ret = 0;
+		if (!detect)
+			return 0;
+		for (i = 0; i < ARRAY_SIZE(seq); i++) {
+			ret = cci_write(dw9719->regmap, CCI_REG8(seq[i].reg),
+					seq[i].val, NULL);
+			if (ret)
+				break;
+			usleep_range(1000, 2000);
+		}
+		if (ret)
+			regulator_bulk_disable(ARRAY_SIZE(dw9719->supplies),
+					       dw9719->supplies);
+		return ret;
+	}
 
 	/*
 	 * The GT9772 on hummer needs its VAF rail settled before it
@@ -305,6 +352,7 @@ static int dw9719_wait_idle(struct dw9719_device *dw9719)
 	if (dw9719->model != DW9719 && dw9719->model != DW9719_EB &&
 	    dw9719->model != DW9761)
 		return 0;
+	/* AK7316 has no status register either; keep it out of the poll. */
 
 	ret = read_poll_timeout(cci_read, err,
 				err || !(status & DW9719_STATUS_BUSY),
@@ -320,11 +368,36 @@ static int dw9719_t_focus_abs(struct dw9719_device *dw9719, s32 value)
 					   : DW9719_VCM_CURRENT;
 	int ret;
 
+	if (dw9719->model == AK7316)
+		value = clamp(value, AK7316_DAC_MIN, AK7316_DAC_MAX);
+
 	ret = dw9719_wait_idle(dw9719);
 	if (ret)
 		return ret;
 
 	return cci_write(dw9719->regmap, reg, value, NULL);
+}
+
+static int dw9719_move_ak7316(struct dw9719_device *dw9719, s32 target)
+{
+	s32 from = dw9719->focus_pos;
+	int ret;
+
+	target = clamp(target, AK7316_DAC_MIN, AK7316_DAC_MAX);
+	if (from < AK7316_DAC_MIN || from > AK7316_DAC_MAX)
+		from = AK7316_DAC_MIN;
+	while (from != target) {
+		s32 remaining = abs(target - from);
+		s32 step = min(remaining, AK7316_STEP_MAX);
+
+		from += target > from ? step : -step;
+		ret = dw9719_t_focus_abs(dw9719, from);
+		if (ret)
+			return ret;
+		dw9719->focus_pos = from;
+		usleep_range(AK7316_STEP_DELAY_US, AK7316_STEP_DELAY_US + 1000);
+	}
+	return 0;
 }
 
 static int dw9719_set_ctrl(struct v4l2_ctrl *ctrl)
@@ -340,7 +413,10 @@ static int dw9719_set_ctrl(struct v4l2_ctrl *ctrl)
 
 	switch (ctrl->id) {
 	case V4L2_CID_FOCUS_ABSOLUTE:
-		ret = dw9719_t_focus_abs(dw9719, ctrl->val);
+		if (dw9719->model == AK7316)
+			ret = dw9719_move_ak7316(dw9719, ctrl->val);
+		else
+			ret = dw9719_t_focus_abs(dw9719, ctrl->val);
 		break;
 	default:
 		ret = -EINVAL;
@@ -358,12 +434,15 @@ static const struct v4l2_ctrl_ops dw9719_ctrl_ops = {
 /* Move the lens in steps: a sudden jump makes it knock */
 static int dw9719_ramp(struct dw9719_device *dw9719, int from, int to)
 {
+	int step = dw9719->model == AK7316 ? AK7316_STEP_MAX : DW9719_CTRL_STEPS;
+	int delay = dw9719->model == AK7316 ? AK7316_STEP_DELAY_US
+					    : DW9719_CTRL_DELAY_US;
 	int val = from;
 	int ret;
 
 	while (val != to) {
-		if (abs(to - val) > DW9719_CTRL_STEPS)
-			val += to > val ? DW9719_CTRL_STEPS : -DW9719_CTRL_STEPS;
+		if (abs(to - val) > step)
+			val += to > val ? step : -step;
 		else
 			val = to;
 
@@ -371,7 +450,7 @@ static int dw9719_ramp(struct dw9719_device *dw9719, int from, int to)
 		if (ret)
 			return ret;
 
-		usleep_range(DW9719_CTRL_DELAY_US, DW9719_CTRL_DELAY_US + 10);
+		usleep_range(delay, delay + (dw9719->model == AK7316 ? 1000 : 10));
 	}
 
 	return 0;
@@ -382,10 +461,15 @@ static int dw9719_suspend(struct device *dev)
 	struct v4l2_subdev *sd = dev_get_drvdata(dev);
 	struct dw9719_device *dw9719 = to_dw9719_device(sd);
 	int ret;
+	s32 park = dw9719->model == AK7316 ? AK7316_DAC_MIN : 0;
+	s32 current = dw9719->model == AK7316 ? dw9719->focus_pos
+					      : dw9719->ctrls.focus->val;
 
-	ret = dw9719_ramp(dw9719, dw9719->ctrls.focus->val, 0);
+	ret = dw9719_ramp(dw9719, current, park);
 	if (ret)
 		return ret;
+	if (dw9719->model == AK7316)
+		dw9719->focus_pos = park;
 
 	return dw9719_power_down(dw9719);
 }
@@ -410,11 +494,15 @@ static int dw9719_resume(struct device *dev)
 		if (cci_read(dw9719->regmap, DW9719_VCM_CURRENT, &pos, NULL) ||
 		    pos > DW9719_MAX_FOCUS_POS)
 			pos = 0;
+	} else if (dw9719->model == AK7316) {
+		pos = AK7316_DAC_MIN;
 	}
 
 	ret = dw9719_ramp(dw9719, pos, current_focus);
 	if (ret)
 		goto err_power_down;
+	if (dw9719->model == AK7316)
+		dw9719->focus_pos = current_focus;
 
 	return 0;
 
@@ -447,9 +535,20 @@ static int dw9719_init_controls(struct dw9719_device *dw9719)
 
 	v4l2_ctrl_handler_init(&dw9719->ctrls.handler, 1);
 
-	dw9719->ctrls.focus = v4l2_ctrl_new_std(&dw9719->ctrls.handler, ops,
-						V4L2_CID_FOCUS_ABSOLUTE, 0,
-						DW9719_MAX_FOCUS_POS, 1, 0);
+	if (dw9719->model == AK7316) {
+		dw9719->focus_pos = AK7316_DAC_MIN;
+		dw9719->ctrls.focus = v4l2_ctrl_new_std(&dw9719->ctrls.handler,
+							ops,
+							V4L2_CID_FOCUS_ABSOLUTE,
+							AK7316_DAC_MIN,
+							AK7316_DAC_MAX, 1,
+							AK7316_DAC_MIN);
+	} else {
+		dw9719->ctrls.focus = v4l2_ctrl_new_std(&dw9719->ctrls.handler,
+							ops,
+							V4L2_CID_FOCUS_ABSOLUTE, 0,
+							DW9719_MAX_FOCUS_POS, 1, 0);
+	}
 
 	if (dw9719->ctrls.handler.error) {
 		dev_err(dw9719->dev, "Error initialising v4l2 ctrls\n");
@@ -565,6 +664,7 @@ static const struct i2c_device_id dw9719_id_table[] = {
 	{ .name = "dw9761", .driver_data = (kernel_ulong_t)DW9761 },
 	{ .name = "dw9800k", .driver_data = (kernel_ulong_t)DW9800K },
 	{ .name = "gt9772", .driver_data = (kernel_ulong_t)GT9772 },
+	{ .name = "ak7316", .driver_data = (kernel_ulong_t)AK7316 },
 	{ }
 };
 MODULE_DEVICE_TABLE(i2c, dw9719_id_table);
@@ -575,6 +675,7 @@ static const struct of_device_id dw9719_of_table[] = {
 	{ .compatible = "dongwoon,dw9761", .data = (const void *)DW9761 },
 	{ .compatible = "dongwoon,dw9800k", .data = (const void *)DW9800K },
 	{ .compatible = "giantec,gt9772", .data = (const void *)GT9772 },
+	{ .compatible = "asahi-kasei,ak7316", .data = (const void *)AK7316 },
 	{ }
 };
 MODULE_DEVICE_TABLE(of, dw9719_of_table);
