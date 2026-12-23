@@ -26,6 +26,7 @@
 #include <linux/firmware/qcom/qcom_scm.h>
 #include <linux/regulator/consumer.h>
 #include <linux/remoteproc.h>
+#include <linux/reboot.h>
 #include <linux/soc/qcom/mdt_loader.h>
 #include <linux/soc/qcom/qmi_tmd.h>
 #include <linux/soc/qcom/smem.h>
@@ -120,6 +121,8 @@ struct qcom_pas {
 	phys_addr_t region_assign_phys[MAX_ASSIGN_COUNT];
 
 	void __iomem *mem_region;
+
+	struct notifier_block reboot_nb;
 
 	size_t mem_size;
 	size_t dtb_mem_size;
@@ -459,6 +462,33 @@ static int qcom_pas_stop(struct rproc *rproc)
 		ret = qcom_smem_bust_hwspin_lock_by_host(pas->smem_host_id);
 
 	return ret;
+}
+
+/*
+ * The modem is started from userspace and the platform does not reset it when
+ * only the AP restarts: after a plain reboot it keeps running, the next boot's
+ * PAS load does not bring it back and the remoteproc start waits for a ready
+ * signal that never comes. Stop it before the AP goes down so the next boot
+ * starts it from reset.
+ */
+static int qcom_pas_reboot_notify(struct notifier_block *nb,
+				  unsigned long action, void *data)
+{
+	struct qcom_pas *pas = container_of(nb, struct qcom_pas, reboot_nb);
+
+	if (action != SYS_RESTART && action != SYS_POWER_OFF && action != SYS_HALT)
+		return NOTIFY_DONE;
+	if (pas->rproc->state != RPROC_RUNNING || strcmp(pas->rproc->name, "modem"))
+		return NOTIFY_DONE;
+
+	dev_info(pas->dev, "stopping modem before reboot\n");
+	qcom_q6v5_request_stop(&pas->q6v5, pas->sysmon);
+	qcom_pas_shutdown(pas->pas_id);
+	if (pas->dtb_pas_id)
+		qcom_pas_shutdown(pas->dtb_pas_id);
+	qcom_q6v5_unprepare(&pas->q6v5);
+
+	return NOTIFY_DONE;
 }
 
 static void *qcom_pas_da_to_va(struct rproc *rproc, u64 da, size_t len, bool *is_iomem)
@@ -1011,6 +1041,11 @@ static int qcom_pas_probe(struct platform_device *pdev)
 	ret = qcom_pas_setup_tmd(pas, desc);
 	if (ret)
 		goto remove_ssr_sysmon;
+
+	pas->reboot_nb.notifier_call = qcom_pas_reboot_notify;
+	ret = devm_register_reboot_notifier(&pdev->dev, &pas->reboot_nb);
+	if (ret)
+		goto remove_setup_tmd;
 
 	ret = rproc_add(rproc);
 	if (ret)
