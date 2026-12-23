@@ -375,6 +375,8 @@ static int dw9719_t_focus_abs(struct dw9719_device *dw9719, s32 value)
 	if (dw9719->model == AK7316) {
 		value = clamp(value, AK7316_DAC_MIN, AK7316_DAC_MAX);
 		reg = AK7316_REG_DAC;
+		/* The 10-bit code is left-aligned in the 16-bit DAC word. */
+		value <<= 6;
 	}
 
 	ret = dw9719_wait_idle(dw9719);
