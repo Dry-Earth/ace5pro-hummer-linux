@@ -97,18 +97,18 @@
 #define GT9772_INIT_DELAY_US		100
 
 /*
- * The OnePlus Ace 5 Pro / 13R (hummer / giulia) main camera's IMX906 uses
- * an AK7316 (or the protocol-compatible DW9827C) at slave 0x0c, not a
- * GT9772: state 0x02 goes 1, 0, 2, then 0x06=0x40, 0x07=0x08, 0x08=0x01,
- * and the 10-bit DAC is register 0x84 as 16-bit data (0x03 is the ID/store
- * register). The vendor focus loop uses DAC codes 223..864 and walks them
- * in steps of at most ~32 counts.
+ * The OnePlus Ace 5 Pro (hummer) main camera's IMX906 uses an AK7316 at
+ * slave 0x0c, not a GT9772. Its position/DAC register is 0x00 as a 16-bit
+ * word with the 10-bit code left-aligned (value << 6); 0x84 reads the
+ * current position the same way, 0x02 is the mode (0x40 standby, 0x00
+ * active), 0x16 is the PID parameter and 0x03 is the ID/store register.
  */
-#define AK7316_REG_DAC			CCI_REG16(0x84)
-#define AK7316_DAC_MIN			223
-#define AK7316_DAC_MAX			864
-#define AK7316_STEP_MAX			32
-#define AK7316_STEP_DELAY_US		7000
+#define AK7316_REG_DAC			CCI_REG16(0x00)
+#define AK7316_REG_POSITION_RO		CCI_REG16(0x84)
+#define AK7316_DAC_MIN			0
+#define AK7316_DAC_MAX			1023
+#define AK7316_STEP_MAX			100
+#define AK7316_STEP_DELAY_US		5000
 #define AK7316_POWER_UP_DELAY_MS	10
 
 #define to_dw9719_device(x) container_of(x, struct dw9719_device, sd)
@@ -168,31 +168,38 @@ static int dw9719_power_up(struct dw9719_device *dw9719, bool detect)
 		return ret;
 
 	if (dw9719->model == AK7316) {
-		static const struct {
-			u8 reg;
-			u8 val;
-		} seq[] = {
-			{ 0x02, 0x01 },
-			{ 0x02, 0x00 },
-			{ 0x02, 0x02 },
-			{ 0x06, 0x40 },
-			{ 0x07, 0x08 },
-			{ 0x08, 0x01 },
-		};
-		unsigned int i;
+		u64 position = 0;
+		u32 origin = AK7316_DAC_MAX / 2;
 
 		msleep(AK7316_POWER_UP_DELAY_MS);
-		ret = 0;
-		for (i = 0; i < ARRAY_SIZE(seq); i++) {
-			ret = cci_write(dw9719->regmap, CCI_REG8(seq[i].reg),
-					seq[i].val, NULL);
-			if (ret)
-				break;
-			usleep_range(1000, 2000);
-		}
+		ret = cci_write(dw9719->regmap, CCI_REG8(0x02), 0x40, NULL);
 		if (ret)
-			regulator_bulk_disable(ARRAY_SIZE(dw9719->supplies),
-					       dw9719->supplies);
+			goto ak7316_err;
+		usleep_range(2800, 3000);
+		/* PID parameter register, as the vendor driver sets it. */
+		ret = cci_write(dw9719->regmap, CCI_REG8(0x16), 0x20, NULL);
+		if (ret)
+			goto ak7316_err;
+		if (!cci_read(dw9719->regmap, AK7316_REG_POSITION_RO,
+			      &position, NULL)) {
+			origin = (u32)(position >> 6);
+			if (origin > AK7316_DAC_MAX)
+				origin = AK7316_DAC_MAX;
+		}
+		ret = cci_write(dw9719->regmap, AK7316_REG_DAC,
+				(u64)origin << 6, NULL);
+		if (ret)
+			goto ak7316_err;
+		usleep_range(1000, 2000);
+		ret = cci_write(dw9719->regmap, CCI_REG8(0x02), 0x00, NULL);
+		if (ret)
+			goto ak7316_err;
+		dw9719->focus_pos = origin;
+		return 0;
+
+ak7316_err:
+		regulator_bulk_disable(ARRAY_SIZE(dw9719->supplies),
+				       dw9719->supplies);
 		return ret;
 	}
 
@@ -503,7 +510,7 @@ static int dw9719_resume(struct device *dev)
 		    pos > DW9719_MAX_FOCUS_POS)
 			pos = 0;
 	} else if (dw9719->model == AK7316) {
-		pos = AK7316_DAC_MIN;
+		pos = dw9719->focus_pos;
 	}
 
 	ret = dw9719_ramp(dw9719, pos, current_focus);
