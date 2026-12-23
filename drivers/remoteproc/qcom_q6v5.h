@@ -6,7 +6,6 @@
 #include <linux/kernel.h>
 #include <linux/completion.h>
 #include <linux/spinlock.h>
-#include <linux/workqueue.h>
 #include <linux/soc/qcom/qcom_aoss.h>
 
 struct icc_path;
@@ -38,9 +37,6 @@ struct qcom_q6v5 {
 
 	struct completion start_done;
 	struct completion stop_done;
-
-	/* Checks the handover level if its interrupt never came. */
-	struct delayed_work handover_work;
 
 	int crash_reason;
 

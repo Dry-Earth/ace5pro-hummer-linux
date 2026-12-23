@@ -10,7 +10,6 @@
 #include <linux/platform_device.h>
 #include <linux/interconnect.h>
 #include <linux/interrupt.h>
-#include <linux/irq.h>
 #include <linux/module.h>
 #include <linux/soc/qcom/qcom_aoss.h>
 #include <linux/soc/qcom/smem.h>
@@ -71,57 +70,6 @@ static void q6v5_handover_irq_disable(struct qcom_q6v5 *q6v5, bool sync)
 		synchronize_irq(q6v5->handover_irq);
 }
 
-static bool q6v5_irq_line_high(struct qcom_q6v5 *q6v5, int irq)
-{
-	bool state;
-
-	if (irq < 0)
-		return false;
-	if (irq_get_irqchip_state(irq, IRQCHIP_STATE_LINE_LEVEL, &state))
-		return false;
-
-	return state;
-}
-
-static void q6v5_handover_done(struct qcom_q6v5 *q6v5)
-{
-	unsigned long flags;
-	bool run = false;
-
-	spin_lock_irqsave(&q6v5->handover_lock, flags);
-	if (q6v5->handover_irq_enabled) {
-		q6v5->handover_irq_enabled = false;
-		run = true;
-	}
-	spin_unlock_irqrestore(&q6v5->handover_lock, flags);
-	if (!run)
-		return;
-
-	q6v5->handover_issued = true;
-	disable_irq_nosync(q6v5->handover_irq);
-	if (q6v5->handover)
-		q6v5->handover(q6v5);
-	icc_set_bw(q6v5->path, 0, 0);
-}
-
-/*
- * The remote's handover bit lives in shared memory and a reset of the AP alone
- * can leave it set from the previous boot. The remote then boots without
- * raising it again, so its interrupt never comes. Once the remote has had time
- * to boot, finish the handover if the line is already high; the interrupt path
- * keeps handling the normal case sooner.
- */
-static void q6v5_handover_work(struct work_struct *work)
-{
-	struct qcom_q6v5 *q6v5 = container_of(work, struct qcom_q6v5,
-					      handover_work.work);
-
-	if (!q6v5->running)
-		return;
-	if (q6v5_irq_line_high(q6v5, q6v5->handover_irq))
-		q6v5_handover_done(q6v5);
-}
-
 /**
  * qcom_q6v5_prepare() - reinitialize the qcom_q6v5 context before start
  * @q6v5:	reference to qcom_q6v5 context to be reinitialized
@@ -151,7 +99,6 @@ int qcom_q6v5_prepare(struct qcom_q6v5 *q6v5)
 	q6v5->handover_issued = false;
 
 	q6v5_handover_irq_enable(q6v5);
-	schedule_delayed_work(&q6v5->handover_work, msecs_to_jiffies(8000));
 
 	return 0;
 }
@@ -165,7 +112,6 @@ EXPORT_SYMBOL_GPL(qcom_q6v5_prepare);
  */
 int qcom_q6v5_unprepare(struct qcom_q6v5 *q6v5)
 {
-	cancel_delayed_work_sync(&q6v5->handover_work);
 	q6v5_handover_irq_disable(q6v5, true);
 
 	q6v5_load_state_toggle(q6v5, false);
@@ -242,27 +188,10 @@ static irqreturn_t q6v5_ready_interrupt(int irq, void *data)
  */
 int qcom_q6v5_wait_for_start(struct qcom_q6v5 *q6v5, int timeout)
 {
-	unsigned long until = jiffies + timeout;
+	int ret;
 
-	for (;;) {
-		unsigned long left;
-
-		/*
-		 * The ready bit is in shared memory the remote owns, and a
-		 * reset of the AP alone can leave it set from the previous
-		 * boot. The remote then boots without raising it again, so
-		 * no edge reaches the AP: accept the level as well.
-		 */
-		if (q6v5_irq_line_high(q6v5, q6v5->ready_irq))
-			return 0;
-		if (time_after_eq(jiffies, until))
-			return -ETIMEDOUT;
-
-		left = min_t(unsigned long, until - jiffies,
-			     msecs_to_jiffies(20));
-		if (wait_for_completion_timeout(&q6v5->start_done, left))
-			return 0;
-	}
+	ret = wait_for_completion_timeout(&q6v5->start_done, timeout);
+	return !ret ? -ETIMEDOUT : 0;
 }
 EXPORT_SYMBOL_GPL(qcom_q6v5_wait_for_start);
 
@@ -270,7 +199,14 @@ static irqreturn_t q6v5_handover_interrupt(int irq, void *data)
 {
 	struct qcom_q6v5 *q6v5 = data;
 
-	q6v5_handover_done(q6v5);
+	q6v5->handover_issued = true;
+
+	q6v5_handover_irq_disable(q6v5, false);
+
+	if (q6v5->handover)
+		q6v5->handover(q6v5);
+
+	icc_set_bw(q6v5->path, 0, 0);
 
 	return IRQ_HANDLED;
 }
@@ -356,7 +292,6 @@ int qcom_q6v5_init(struct qcom_q6v5 *q6v5, struct platform_device *pdev,
 	spin_lock_init(&q6v5->handover_lock);
 
 	init_completion(&q6v5->start_done);
-	INIT_DELAYED_WORK(&q6v5->handover_work, q6v5_handover_work);
 	init_completion(&q6v5->stop_done);
 
 	q6v5->wdog_irq = platform_get_irq_byname(pdev, "wdog");
@@ -451,7 +386,6 @@ EXPORT_SYMBOL_GPL(qcom_q6v5_init);
  */
 void qcom_q6v5_deinit(struct qcom_q6v5 *q6v5)
 {
-	cancel_delayed_work_sync(&q6v5->handover_work);
 	qmp_put(q6v5->qmp);
 }
 EXPORT_SYMBOL_GPL(qcom_q6v5_deinit);
