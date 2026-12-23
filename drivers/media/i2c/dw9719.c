@@ -129,11 +129,9 @@ static int dw9719_power_down(struct dw9719_device *dw9719)
 
 	/*
 	 * Worth engaging the internal SHUTDOWN mode especially due to the
-	 * regulator being potentially shared with other devices. The GT9772
-	 * has no such control register; its rails alone power it down.
+	 * regulator being potentially shared with other devices.
 	 */
-	if (dw9719->model != GT9772 &&
-	    cci_write(dw9719->regmap, reg_pwr, DW9719_SHUTDOWN, NULL))
+	if (cci_write(dw9719->regmap, reg_pwr, DW9719_SHUTDOWN, NULL))
 		dev_err(dw9719->dev, "Error writing to power register\n");
 	return regulator_bulk_disable(ARRAY_SIZE(dw9719->supplies),
 				      dw9719->supplies);
@@ -151,36 +149,29 @@ static int dw9719_power_up(struct dw9719_device *dw9719, bool detect)
 	if (ret)
 		return ret;
 
-	if (dw9719->model == GT9772) {
-		/*
-		 * The GT9772 needs the VAF rail settled for about 10 ms before
-		 * the initialization writes take effect; it has no STANDBY
-		 * control register to write first (as on the Pad Pro).
-		 */
+	/*
+	 * The GT9772 on hummer needs its VAF rail settled before it
+	 * acknowledges I2C: 10 ms for the initialization writes to take
+	 * effect (as on the Pad Pro), and the STANDBY writes below still
+	 * wake it after the rails were off.
+	 */
+	if (dw9719->model == GT9772)
 		usleep_range(GT9772_POWER_SETTLE_US,
 			     GT9772_POWER_SETTLE_US + 500);
-		ret = 0;
-	} else {
-		/*
-		 * The GT9772 on hummer needs a few milliseconds after VAF (L7M)
-		 * comes up before it acknowledges I2C; 200us is not enough for
-		 * the first probe after boot, which left the whole camera async
-		 * notifier stuck.
-		 */
+	else
 		fsleep(5000);
 
-		/*
-		 * Need 100us to transition from SHUTDOWN to STANDBY.
-		 * Jiggle the SCL pin to wake up the device (even when the
-		 * regulator is shared) and wait double the time to be sure, as
-		 * 100us is not enough at least on the DW9718S as found on the
-		 * motorola-nora smartphone, then retry the write.
-		 */
-		cci_write(dw9719->regmap, reg_pwr, DW9719_STANDBY, NULL);
-		/* the jiggle is expected to fail, don't even log that as error */
-		fsleep(200);
-		cci_write(dw9719->regmap, reg_pwr, DW9719_STANDBY, &ret);
-	}
+	/*
+	 * Need 100us to transition from SHUTDOWN to STANDBY.
+	 * Jiggle the SCL pin to wake up the device (even when the regulator is
+	 * shared) and wait double the time to be sure, as 100us is not enough
+	 * at least on the DW9718S as found on the motorola-nora smartphone,
+	 * then retry the write.
+	 */
+	cci_write(dw9719->regmap, reg_pwr, DW9719_STANDBY, NULL);
+	/* the jiggle is expected to fail, don't even log that as error */
+	fsleep(200);
+	cci_write(dw9719->regmap, reg_pwr, DW9719_STANDBY, &ret);
 
 	if (detect) {
 		/* These models do not have an INFO register */
