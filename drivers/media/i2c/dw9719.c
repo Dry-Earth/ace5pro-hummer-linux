@@ -181,8 +181,6 @@ static int dw9719_power_up(struct dw9719_device *dw9719, bool detect)
 
 		msleep(AK7316_POWER_UP_DELAY_MS);
 		ret = 0;
-		if (!detect)
-			return 0;
 		for (i = 0; i < ARRAY_SIZE(seq); i++) {
 			ret = cci_write(dw9719->regmap, CCI_REG8(seq[i].reg),
 					seq[i].val, NULL);
