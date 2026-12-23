@@ -197,9 +197,6 @@ static bool qcom_smp2p_check_ssr(struct qcom_smp2p *smp2p)
 	if (!restart)
 		return false;
 
-	dev_info(smp2p->dev, "smp2p ssr restart: flags=%08x ack=%d\n",
-		 in->flags, smp2p->ssr_ack);
-
 	/* The remote restarted: its entries start over from zero */
 	list_for_each_entry(entry, &smp2p->inbound, node) {
 		if (!entry->value)
@@ -238,9 +235,6 @@ static void qcom_smp2p_negotiate(struct qcom_smp2p *smp2p)
 			smp2p->ssr_ack_enabled = true;
 
 		smp2p->negotiation_done = true;
-		dev_info(smp2p->dev,
-			 "smp2p negotiate: ver=%u features=%08x ssr_ack=%d\n",
-			 in->version, out->features, smp2p->ssr_ack_enabled);
 		trace_smp2p_negotiate(smp2p->dev, out->features);
 	} else if (in->version && in->version < out->version) {
 		out->version = in->version;
@@ -279,10 +273,8 @@ static void qcom_smp2p_start_in(struct qcom_smp2p *smp2p)
 	smp2p->in = in;
 
 	/* Check if version is initialized by the remote. */
-	if (in->version == 0) {
-		dev_info(smp2p->dev, "smp2p start_in: remote item version 0\n");
+	if (in->version == 0)
 		return;
-	}
 
 	for (i = smp2p->valid_entries; i < in->valid_entries; i++) {
 		list_for_each_entry(entry, &smp2p->inbound, node) {
@@ -295,13 +287,6 @@ static void qcom_smp2p_start_in(struct qcom_smp2p *smp2p)
 		}
 	}
 	smp2p->valid_entries = i;
-
-	list_for_each_entry(entry, &smp2p->inbound, node)
-		dev_info(smp2p->dev,
-			 "smp2p start_in: %s %s value=%08x last=%08x ver=%u flags=%08x\n",
-			 entry->name, entry->value ? "mapped" : "unmapped",
-			 entry->value ? readl(entry->value) : 0,
-			 entry->last_value, in->version, in->flags);
 }
 
 static void qcom_smp2p_notify_in(struct qcom_smp2p *smp2p)
@@ -345,9 +330,6 @@ static void qcom_smp2p_notify_in(struct qcom_smp2p *smp2p)
 		if (!status)
 			continue;
 
-		dev_info(smp2p->dev, "smp2p notify: %s val=%08x status=%08x\n",
-			 entry->name, val, status);
-
 		for_each_set_bit(i, entry->irq_enabled, 32) {
 			if (!(status & BIT(i)))
 				continue;
@@ -379,8 +361,6 @@ static irqreturn_t qcom_smp2p_intr(int irq, void *data)
 	unsigned int pid = smp2p->remote_pid;
 	bool ack_restart;
 	size_t size;
-
-	dev_info(smp2p->dev, "smp2p intr\n");
 
 	in = smp2p->in;
 
