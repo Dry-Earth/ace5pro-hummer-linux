@@ -46,6 +46,8 @@ struct panel_hummer_aa590 {
 	struct drm_connector *connector;
 	struct panel_hummer_aa590_fp *fp;
 	int hbm_mode;
+	u16 lhbm_alpha;
+	u8 lhbm_code;
 	bool hdr_enabled;
 	bool panel_on;
 	u32 hdr_peak_brightness;
@@ -1611,7 +1613,33 @@ static int panel_hummer_aa590_hbm_set(
  * (0x09d9 = 2521) and 0x98/0x99 the centre column (0x0278 = 632); 0x6e 03
  * turns the local high-brightness window on. Unlike the global HBM bands
  * above this leaves the rest of the panel at the user's brightness.
+ *
+ * The factory init also writes the "dbv-alpha" pair (page 0x1e C4 and page
+ * 0x24 80/81) with 0x048a. The vendor OFP driver can lower this alpha with
+ * backlight, so use the same registers to dim the local-HBM window on its own
+ * and keep the stock value whenever local HBM is off.
  */
+#define AA590_LHBM_ALPHA_DEFAULT	0x048a
+
+static int panel_hummer_aa590_lhbm_alpha(struct panel_hummer_aa590 *ctx,
+					 u16 alpha)
+{
+	struct mipi_dsi_multi_context dsi_ctx = { .dsi = ctx->dsi };
+	u32 mode_flags = ctx->dsi->mode_flags;
+
+	/* Factory alpha registers use HS; the pressed-icon commands use LP. */
+	ctx->dsi->mode_flags &= ~MIPI_DSI_MODE_LPM;
+	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x1e);
+	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xc4,
+				     alpha >> 8, alpha & 0xff);
+	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x24);
+	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x80, alpha >> 8);
+	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x81, alpha & 0xff);
+	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x00);
+	ctx->dsi->mode_flags = mode_flags;
+	return dsi_ctx.accum_err;
+}
+
 static int panel_hummer_aa590_lhbm_set(struct panel_hummer_aa590 *ctx,
 				       bool on)
 {
@@ -1619,22 +1647,30 @@ static int panel_hummer_aa590_lhbm_set(struct panel_hummer_aa590 *ctx,
 	u32 mode_flags;
 	int ret;
 
+	if (on) {
+		ret = panel_hummer_aa590_lhbm_alpha(ctx, ctx->lhbm_alpha);
+		if (ret)
+			return ret;
+	}
+
 	mode_flags = ctx->dsi->mode_flags;
 	ctx->dsi->mode_flags |= MIPI_DSI_MODE_LPM;
-
 	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x00);
 	if (on) {
 		mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x96, 0x09);
 		mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x97, 0xd9);
 		mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x98, 0x02);
 		mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x99, 0x78);
-		mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x6e, 0x03);
+		mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x6e, ctx->lhbm_code);
 	} else {
 		mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x6e, 0x00);
 	}
 
 	ret = dsi_ctx.accum_err;
 	ctx->dsi->mode_flags = mode_flags;
+	if (!on && !ret)
+		ret = panel_hummer_aa590_lhbm_alpha(ctx,
+						    AA590_LHBM_ALPHA_DEFAULT);
 	return ret;
 }
 
@@ -1875,8 +1911,64 @@ static ssize_t hbm_store(struct device *dev, struct device_attribute *attr,
 
 static DEVICE_ATTR_RW(hbm);
 
+static ssize_t lhbm_alpha_show(struct device *dev,
+			       struct device_attribute *attr, char *buf)
+{
+	struct panel_hummer_aa590 *ctx = dev_get_drvdata(dev);
+
+	if (!ctx)
+		return -ENODEV;
+	return sysfs_emit(buf, "0x%04x\n", ctx->lhbm_alpha);
+}
+
+static ssize_t lhbm_alpha_store(struct device *dev,
+				struct device_attribute *attr,
+				const char *buf, size_t count)
+{
+	struct panel_hummer_aa590 *ctx = dev_get_drvdata(dev);
+	unsigned int alpha;
+
+	if (!ctx)
+		return -ENODEV;
+	if (kstrtouint(buf, 0, &alpha) || alpha > 0x0fff)
+		return -EINVAL;
+	ctx->lhbm_alpha = alpha;
+	return count;
+}
+
+static DEVICE_ATTR_RW(lhbm_alpha);
+
+static ssize_t lhbm_code_show(struct device *dev,
+			      struct device_attribute *attr, char *buf)
+{
+	struct panel_hummer_aa590 *ctx = dev_get_drvdata(dev);
+
+	if (!ctx)
+		return -ENODEV;
+	return sysfs_emit(buf, "%u\n", ctx->lhbm_code);
+}
+
+static ssize_t lhbm_code_store(struct device *dev,
+			       struct device_attribute *attr,
+			       const char *buf, size_t count)
+{
+	struct panel_hummer_aa590 *ctx = dev_get_drvdata(dev);
+	unsigned int code;
+
+	if (!ctx)
+		return -ENODEV;
+	if (kstrtouint(buf, 0, &code) || code < 1 || code > 3)
+		return -EINVAL;
+	ctx->lhbm_code = code;
+	return count;
+}
+
+static DEVICE_ATTR_RW(lhbm_code);
+
 static struct attribute *panel_aa577_hbm_attrs[] = {
 	&dev_attr_hbm.attr,
+	&dev_attr_lhbm_alpha.attr,
+	&dev_attr_lhbm_code.attr,
 	NULL,
 };
 
@@ -1915,6 +2007,9 @@ static int panel_hummer_aa590_probe(struct mipi_dsi_device *dsi)
 
 	ctx->dsi = dsi;
 	mipi_dsi_set_drvdata(dsi, ctx);
+
+	ctx->lhbm_alpha = AA590_LHBM_ALPHA_DEFAULT;
+	ctx->lhbm_code = 0x03;
 
 	ctx->hdr_enabled = device_property_read_bool(dev, "hdr-enabled");
 	if (ctx->hdr_enabled)
