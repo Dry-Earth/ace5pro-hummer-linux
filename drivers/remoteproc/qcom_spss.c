@@ -40,6 +40,16 @@
 #define SPSS_DEFAULT_FW			"qcom/sm8750/hummer/spss1p.mbn"
 #define SPSS_ROT_DATA_SIZE		SZ_4K
 
+/*
+ * Linux runs at EL1 under Gunyah on hummer, so the PAS metadata buffer may
+ * have to go through the TZMem/SHM-bridge allocator (as qcom_q6v5_pas does
+ * for the IOMMU-backed remoteprocs). Allow overriding it while bringing up
+ * SPSS.
+ */
+static bool use_tzmem = true;
+module_param(use_tzmem, bool, 0644);
+MODULE_PARM_DESC(use_tzmem, "use TZMem for the PAS metadata buffer (default: true)");
+
 /* Indexes into qcom,spss-scsr-bits. */
 #define ERR_READY			0
 #define PBL_DONE			1
@@ -403,7 +413,7 @@ static int spss_alloc_memory(struct qcom_spss *spss)
 	if (IS_ERR(spss->pas_ctx))
 		return PTR_ERR(spss->pas_ctx);
 
-	spss->pas_ctx->use_tzmem = false;
+	spss->pas_ctx->use_tzmem = use_tzmem;
 	return 0;
 }
 
@@ -549,8 +559,9 @@ static int qcom_spss_probe(struct platform_device *pdev)
 	if (spss->dev->pm_domain)
 		pm_runtime_enable(spss->dev);
 
-	dev_info(spss->dev, "SPSS: %s, pas_id %d, fw %s\n",
-		 spss->rproc->name, SPSS_PAS_ID, fw_name);
+	dev_info(spss->dev, "SPSS: %s, pas_id %d (supported=%d), tzmem=%d, fw %s\n",
+		 spss->rproc->name, SPSS_PAS_ID, qcom_pas_supported(SPSS_PAS_ID),
+		 use_tzmem, fw_name);
 
 	ret = rproc_add(rproc);
 	if (ret)
