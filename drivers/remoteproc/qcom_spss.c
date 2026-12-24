@@ -346,6 +346,41 @@ out_clear_fw:
 	return ret;
 }
 
+static int spss_attach(struct rproc *rproc)
+{
+	struct qcom_spss *spss = rproc->priv;
+	unsigned long timeout;
+	u32 err, spare;
+
+	err = readl(spss->err_status);
+	spare = readl(spss->err_status_spare);
+	if ((err & PBL_LOG_MASK) == PBL_LOG_VALUE || spare == SPSS_WDOG_ERR) {
+		dev_err(spss->dev, "SPSS already faulted: err 0x%08x spare 0x%08x\n",
+			err, spare);
+		qcom_pas_shutdown(SPSS_PAS_ID);
+		return -EIO;
+	}
+
+	if (spss_toggle_load_state(spss, true)) {
+		dev_err(spss->dev, "failed to notify AOP about attach\n");
+		return -EIO;
+	}
+
+	spss_unmask_irqs(spss);
+	timeout = wait_for_completion_timeout(&spss->start_done,
+					      msecs_to_jiffies(SPSS_TIMEOUT_MS));
+	spss_read_debug_registers(spss);
+	if (!timeout) {
+		dev_err(spss->dev, "SPSS attach timed out after %d ms\n",
+			SPSS_TIMEOUT_MS);
+		spss_toggle_load_state(spss, false);
+		return -ETIMEDOUT;
+	}
+
+	dev_info(spss->dev, "attached to already-running SPSS\n");
+	return 0;
+}
+
 static int spss_stop(struct rproc *rproc)
 {
 	struct qcom_spss *spss = rproc->priv;
@@ -377,6 +412,7 @@ static void *spss_da_to_va(struct rproc *rproc, u64 da, size_t len,
 static const struct rproc_ops spss_ops = {
 	.load		= spss_load,
 	.start		= spss_start,
+	.attach		= spss_attach,
 	.stop		= spss_stop,
 	.da_to_va	= spss_da_to_va,
 };
@@ -559,15 +595,25 @@ static int qcom_spss_probe(struct platform_device *pdev)
 	if (spss->dev->pm_domain)
 		pm_runtime_enable(spss->dev);
 
-	dev_info(spss->dev, "SPSS: %s, pas_id %d (supported=%d), tzmem=%d, fw %s\n",
+	/*
+	 * Follow the vendor driver: rmb_general_purpose bit 0 clear means the
+	 * bootloader/TZ already brought SPSS up, so Linux only attaches and
+	 * never reloads the firmware. Bit 0 set means Linux must load it.
+	 */
+	if (!(readl(spss->rmb_gpm) & BIT(0)))
+		rproc->state = RPROC_DETACHED;
+	else
+		rproc->state = RPROC_OFFLINE;
+
+	dev_info(spss->dev,
+		 "SPSS: %s, pas_id %d (supported=%d), tzmem=%d, gpm=%08x, state=%d, fw %s\n",
 		 spss->rproc->name, SPSS_PAS_ID, qcom_pas_supported(SPSS_PAS_ID),
-		 use_tzmem, fw_name);
+		 use_tzmem, readl(spss->rmb_gpm), rproc->state, fw_name);
 
 	ret = rproc_add(rproc);
 	if (ret)
 		goto disable_pm;
 
-	readl(spss->rmb_gpm);
 	return 0;
 
 disable_pm:
