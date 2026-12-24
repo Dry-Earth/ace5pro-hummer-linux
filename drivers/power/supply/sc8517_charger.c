@@ -560,6 +560,18 @@ static u8 sc8517_current_limit(int voltage, int temp, int soc, u8 adapter,
 	u8 limit = sc8517_thermal_current(temp);
 
 	/*
+	 * The stock SVOOC_THERMAL_CONTROL table only derates on the warm side.
+	 * Keep fast charging away from cold cells: 8 A only from 25 C, 6 A
+	 * from 20 C and 4 A from 15 C (below 12 C battery_safe stops).
+	 */
+	if (temp < 150)
+		limit = min_t(u8, limit, 20);
+	else if (temp < 200)
+		limit = min_t(u8, limit, 40);
+	else if (temp < 250)
+		limit = min_t(u8, limit, 60);
+
+	/*
 	 * Higher current is only qualified for adapters tested here; other
 	 * adapters keep the earlier 3 A ceiling.
 	 */
