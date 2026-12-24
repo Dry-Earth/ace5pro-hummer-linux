@@ -2399,6 +2399,16 @@
 };
 
 /*
+ * OnePlus's signed VPU 3.5 firmware for SM8750, from stock vendor firmware
+ * (evass.mdt/b00..b20 is the older layout; stock loads vpu35_4v.mbn).
+ */
+&iris {
+	firmware-name = "qcom/sm8750/hummer/vpu35_4v.mbn";
+
+	status = "okay";
+};
+
+/*
  * The IR blaster on spi5 (stock consumerIr@0, oplus,kookong_ir_spi).
  */
 &spi5 {
