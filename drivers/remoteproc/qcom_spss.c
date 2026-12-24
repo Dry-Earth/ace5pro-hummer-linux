@@ -241,32 +241,9 @@ static int spss_assign_unused_memory(struct qcom_spss *spss)
 static int spss_load(struct rproc *rproc, const struct firmware *fw)
 {
 	struct qcom_spss *spss = rproc->priv;
-	ssize_t size;
-	int ret;
 
+	/* PAS init and the segment copy need CX/XO/sensors up, so do it in start. */
 	spss->firmware = fw;
-
-	ret = qcom_mdt_pas_load(spss->pas_ctx, fw, rproc->firmware,
-				&spss->mem_reloc);
-	if (ret) {
-		dev_err(spss->dev, "failed to load SPSS firmware: %d\n", ret);
-		spss->firmware = NULL;
-		return ret;
-	}
-
-	size = qcom_mdt_get_size(fw);
-	if (size < 0) {
-		dev_err(spss->dev, "invalid SPSS firmware size: %zd\n", size);
-		qcom_pas_metadata_release(spss->pas_ctx);
-		spss->firmware = NULL;
-		return size;
-	}
-	spss->image_size = size;
-	dev_info(spss->dev, "SPSS image size %zd, region %zu\n",
-		 size, spss->mem_size);
-
-	/* Best effort: SPSS may still boot if the unused tail stays HLOS-owned. */
-	spss_assign_unused_memory(spss);
 	return 0;
 }
 
@@ -301,6 +278,26 @@ static int spss_start(struct rproc *rproc)
 		dev_err(spss->dev, "failed to notify AOP: %d\n", ret);
 		goto out_sensors;
 	}
+
+	ret = qcom_mdt_pas_load(spss->pas_ctx, spss->firmware, rproc->firmware,
+				&spss->mem_reloc);
+	if (ret) {
+		dev_err(spss->dev, "failed to load SPSS firmware: %d\n", ret);
+		goto out_aop;
+	}
+
+	spss->image_size = qcom_mdt_get_size(spss->firmware);
+	if (spss->image_size < 0) {
+		dev_err(spss->dev, "invalid SPSS firmware size: %zd\n",
+			spss->image_size);
+		ret = spss->image_size;
+		goto out_aop;
+	}
+	dev_info(spss->dev, "SPSS image size %zd, region %zu\n",
+		 spss->image_size, spss->mem_size);
+
+	/* Best effort: SPSS may still boot if the unused tail stays HLOS-owned. */
+	spss_assign_unused_memory(spss);
 
 	ret = qcom_pas_prepare_and_auth_reset(spss->pas_ctx);
 	if (ret) {
