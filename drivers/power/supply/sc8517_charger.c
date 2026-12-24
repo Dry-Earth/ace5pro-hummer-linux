@@ -58,11 +58,12 @@
 #define SC8517_PACK_MAX_UV	9160000
 #define SC8517_INPUT_MAX_UV	9500000
 /*
- * Protocol current is in 100 mA units. The stock hummer SVOOC thermal table
- * allows up to 8000 mA; 8.0 A at the 9.5 V input ceiling is 76 W.
+ * Protocol current is in 100 mA units. This is deliberately one step below
+ * the stock SVOOC table (which allows 8.0 A): cap at 6.0 A for headroom over
+ * the stock policy, with an 8 A software trip.
  */
-#define SC8517_CURRENT_MAX	80
-#define SC8517_CURRENT_TRIP_UA	10000000
+#define SC8517_CURRENT_MAX	60
+#define SC8517_CURRENT_TRIP_UA	8000000
 /* Adapters qualified for the full stock SVOOC current curve. */
 #define SC8517_ADAPTER_ASTON		0x4b
 #define SC8517_ADAPTER_ONEPLUS_100W	0x69
@@ -526,19 +527,20 @@ static bool sc8517_battery_safe(int voltage, int current_ua, int temp, int soc,
 }
 
 /*
- * Stock charging_thermal_config_default.txt, SCREENOFF / SVOOC_THERMAL_CONTROL:
- * temperature (0.1 C), current (100 mA), hysteresis (0.1 C).
+ * Derived from stock charging_thermal_config_default.txt, SCREENOFF /
+ * SVOOC_THERMAL_CONTROL (stock 80/70/60/45/40/20), kept one conservative
+ * step lower: temperature (0.1 C), current (100 mA), hysteresis (0.1 C).
  */
 static const struct {
 	int temp_c;
 	u8 current_100ma;
 	int hysteresis_c;
 } svooc_thermal[] = {
-	{ 330, 80, 10 },
-	{ 340, 70, 10 },
-	{ 360, 60, 10 },
-	{ 375, 45, 10 },
-	{ 390, 40, 10 },
+	{ 330, 60, 10 },
+	{ 340, 50, 10 },
+	{ 360, 45, 10 },
+	{ 375, 35, 10 },
+	{ 390, 30, 10 },
 	{ 420, 20, 10 },
 };
 
@@ -561,15 +563,15 @@ static u8 sc8517_current_limit(int voltage, int temp, int soc, u8 adapter,
 
 	/*
 	 * The stock SVOOC_THERMAL_CONTROL table only derates on the warm side.
-	 * Keep fast charging away from cold cells: 8 A only from 25 C, 6 A
-	 * from 20 C and 4 A from 15 C (below 12 C battery_safe stops).
+	 * Keep fast charging away from cold cells: 6 A only from 25 C, 4 A
+	 * from 20 C and 3 A from 15 C (below 12 C battery_safe stops).
 	 */
 	if (temp < 150)
 		limit = min_t(u8, limit, 20);
 	else if (temp < 200)
-		limit = min_t(u8, limit, 40);
+		limit = min_t(u8, limit, 30);
 	else if (temp < 250)
-		limit = min_t(u8, limit, 60);
+		limit = min_t(u8, limit, 40);
 
 	/*
 	 * Higher current is only qualified for adapters tested here; other
@@ -582,14 +584,14 @@ static u8 sc8517_current_limit(int voltage, int temp, int soc, u8 adapter,
 	/*
 	 * Taper before the pack ceiling; the voltage points mirror the stock
 	 * smart_chg max_voltage_table (4.45/4.50/4.55 V per cell for 2S),
-	 * with the stock 0.8/0.9 SOC breakpoints.
+	 * with the stock 0.8/0.9 SOC breakpoints, one step conservative.
 	 */
 	if (soc >= 80 || voltage >= 8900000)
-		limit = min_t(u8, limit, 60);
-	if (soc >= 90 || voltage >= 9000000)
 		limit = min_t(u8, limit, 40);
+	if (soc >= 90 || voltage >= 9000000)
+		limit = min_t(u8, limit, 30);
 	if (soc >= 93 || voltage >= 9100000)
-		limit = min_t(u8, limit, 20);
+		limit = min_t(u8, limit, 15);
 	/* Keep the taper when the lower current removes the battery's IR rise. */
 	if (previous)
 		limit = min_t(u8, limit, previous);
