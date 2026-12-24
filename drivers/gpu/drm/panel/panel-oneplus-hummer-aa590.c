@@ -1606,11 +1606,42 @@ static int panel_hummer_aa590_hbm_set(
 }
 
 /*
+ * Local HBM (LHBM) for the under-display fingerprint sensor, from the vendor
+ * DT's lhbm-pressed-icon-on/off-command. 0x96/0x97 select the centre row
+ * (0x09d9 = 2521) and 0x98/0x99 the centre column (0x0278 = 632); 0x6e 03
+ * turns the local high-brightness window on. Unlike the global HBM bands
+ * above this leaves the rest of the panel at the user's brightness.
+ */
+static int panel_hummer_aa590_lhbm_set(struct panel_hummer_aa590 *ctx,
+				       bool on)
+{
+	struct mipi_dsi_multi_context dsi_ctx = { .dsi = ctx->dsi };
+	u32 mode_flags;
+	int ret;
+
+	mode_flags = ctx->dsi->mode_flags;
+	ctx->dsi->mode_flags |= MIPI_DSI_MODE_LPM;
+
+	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x00);
+	if (on) {
+		mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x96, 0x09);
+		mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x97, 0xd9);
+		mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x98, 0x02);
+		mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x99, 0x78);
+		mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x6e, 0x03);
+	} else {
+		mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x6e, 0x00);
+	}
+
+	ret = dsi_ctx.accum_err;
+	ctx->dsi->mode_flags = mode_flags;
+	return ret;
+}
+
+/*
  * /dev/fp_illumination: the JIIOV JV0307 sensor under the panel needs light
- * while a finger is down. The AA590 has no vendor local-HBM window, so the
- * brightest HBM band (0x51 0x10ed, mode 2 above) is the capture light:
- * enable raises HBM to max, release drops back to the vendor hbm-off batch
- * and re-applies the user's brightness.
+ * while a finger is down. Use the panel's local-HBM window so only the
+ * fingerprint area is lit and the rest of the screen keeps its brightness.
  */
 #define AA590_FP_TIMEOUT_MS	10000
 
@@ -1632,7 +1663,7 @@ static int aa590_fp_on_locked(struct panel_hummer_aa590_fp *fp)
 	if (fp->active)
 		return 0;
 
-	ret = panel_hummer_aa590_hbm_set(fp->ctx, 2);
+	ret = panel_hummer_aa590_lhbm_set(fp->ctx, true);
 	if (ret)
 		return ret;
 
@@ -1652,12 +1683,7 @@ static int aa590_fp_off_locked(struct panel_hummer_aa590_fp *fp)
 	cancel_delayed_work(&fp->timeout);
 	fp->active = false;
 
-	ret = panel_hummer_aa590_hbm_set(fp->ctx, 0);
-	if (!ret && fp->ctx->panel.backlight)
-		ret = panel_hummer_aa590_bl_update_status(
-			fp->ctx->panel.backlight);
-
-	return ret;
+	return panel_hummer_aa590_lhbm_set(fp->ctx, false);
 }
 
 static void aa590_fp_timeout(struct work_struct *work)
