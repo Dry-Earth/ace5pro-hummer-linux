@@ -530,9 +530,9 @@ static bool sc8517_battery_safe(int voltage, int current_ua, int temp, int soc,
  * temperature (0.1 C), current (100 mA), hysteresis (0.1 C).
  */
 static const struct {
-	int temp;
-	u8 current;
-	int hysteresis;
+	int temp_c;
+	u8 current_100ma;
+	int hysteresis_c;
 } svooc_thermal[] = {
 	{ 330, 80, 10 },
 	{ 340, 70, 10 },
@@ -544,12 +544,12 @@ static const struct {
 
 static u8 sc8517_thermal_current(int temp)
 {
-	u8 limit = svooc_thermal[0].current;
+	u8 limit = svooc_thermal[0].current_100ma;
 	size_t i;
 
 	for (i = 1; i < ARRAY_SIZE(svooc_thermal); i++) {
-		if (temp >= svooc_thermal[i].temp)
-			limit = svooc_thermal[i].current;
+		if (temp >= svooc_thermal[i].temp_c)
+			limit = svooc_thermal[i].current_100ma;
 	}
 	return min_t(u8, limit, SC8517_CURRENT_MAX);
 }
