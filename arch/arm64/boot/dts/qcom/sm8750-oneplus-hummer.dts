@@ -1057,6 +1057,14 @@
 			regulator-max-microvolt = <920000>;
 			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
 		};
+
+		/* SPU/SPSS sensors rail: stock pm_v6j_l2, 1.2 V, HPM. */
+		vreg_l2j_1p2: ldo2 {
+			regulator-name = "vreg_l2j_1p2";
+			regulator-min-microvolt = <1200000>;
+			regulator-max-microvolt = <1200000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+		};
 	};
 
 	regulators-6 {
@@ -2458,5 +2466,42 @@
 		pinctrl-0 = <&charging_inter_active>;
 		fuel-gauge = <&fuel_gauge>;
 		mux-states = <&wcd_usbss 1>;
+	};
+};
+
+/*
+ * Secure Processor Subsystem (SPSS/SPU). Stock boots spss1p.mbn through
+ * the TrustZone PAS service and an AOP load-state vote. This is the
+ * transport that backs spu_service/StrongBox and lets keymaster64 finish
+ * its shared-secret negotiation, which the UFF fingerprint TA needs for
+ * SET_HMACKEY.
+ */
+&soc {
+	spss_pas: remoteproc-spss@1880000 {
+		compatible = "qcom,sun-spss-pas";
+		reg = <0x0 0x188101c 0x0 0x4>,
+		      <0x0 0x1881024 0x0 0x4>,
+		      <0x0 0x1881028 0x0 0x4>,
+		      <0x0 0x188103c 0x0 0x4>,
+		      <0x0 0x1881100 0x0 0x4>,
+		      <0x0 0x1882014 0x0 0x4>;
+		reg-names = "sp2soc_irq_status", "sp2soc_irq_clr",
+			    "sp2soc_irq_mask", "rmb_err",
+			    "rmb_general_purpose", "rmb_err_spare2";
+		interrupts = <GIC_SPI 352 IRQ_TYPE_EDGE_RISING>;
+
+		clocks = <&rpmhcc RPMH_CXO_CLK>;
+		clock-names = "xo";
+
+		power-domains = <&rpmhpd RPMHPD_CX>;
+
+		memory-region = <&spss_region_mem>;
+		qcom,spss-scsr-bits = <0x18 0x19>;
+		qcom,qmp = <&aoss_qmp>;
+
+		sensors-supply = <&vreg_l2j_1p2>;
+
+		firmware-name = "qcom/sm8750/hummer/spss1p.mbn";
+		status = "okay";
 	};
 };

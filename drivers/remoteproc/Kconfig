@@ -260,6 +260,19 @@ config QCOM_Q6V5_PAS
 	  subsystems such as ADSP (Audio DSP), CDSP (Compute DSP), MPSS (Modem
 	  Peripheral SubSystem), and SLPI (Sensor Low Power Island).
 
+config QCOM_SPSS
+	tristate "Qualcomm Secure Processor Subsystem (SPSS) Peripheral Image Loader"
+	depends on OF && ARCH_QCOM
+	depends on QCOM_AOSS_QMP || QCOM_AOSS_QMP=n
+	select QCOM_MDT_LOADER
+	select QCOM_PAS
+	select QCOM_SCM
+	help
+	  Say y here to support the TrustZone based Peripheral Image Loader
+	  for the Qualcomm Secure Processor Subsystem (SPSS/SPU). This is
+	  used on SM8750 phones to bring up the secure processor that backs
+	  StrongBox and the Keymaster shared-secret negotiation.
+
 config QCOM_Q6V5_WCSS
 	tristate "Qualcomm Hexagon based WCSS Peripheral Image Loader"
 	depends on OF && ARCH_QCOM
