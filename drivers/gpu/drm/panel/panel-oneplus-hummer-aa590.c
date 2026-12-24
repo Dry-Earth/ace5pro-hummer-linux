@@ -1620,6 +1620,8 @@ static int panel_hummer_aa590_hbm_set(
  * and keep the stock value whenever local HBM is off.
  */
 #define AA590_LHBM_ALPHA_DEFAULT	0x048a
+/* Enough local light for uff_jv capture without the stock glare. */
+#define AA590_LHBM_ALPHA		0x0300
 
 static int panel_hummer_aa590_lhbm_alpha(struct panel_hummer_aa590 *ctx,
 					 u16 alpha)
@@ -2006,7 +2008,7 @@ static int panel_hummer_aa590_probe(struct mipi_dsi_device *dsi)
 	ctx->dsi = dsi;
 	mipi_dsi_set_drvdata(dsi, ctx);
 
-	ctx->lhbm_alpha = AA590_LHBM_ALPHA_DEFAULT;
+	ctx->lhbm_alpha = AA590_LHBM_ALPHA;
 	ctx->lhbm_code = 0x03;
 
 	ctx->hdr_enabled = device_property_read_bool(dev, "hdr-enabled");
