@@ -1630,11 +1630,11 @@ static int panel_hummer_aa590_lhbm_alpha(struct panel_hummer_aa590 *ctx,
 	/* Factory alpha registers use HS; the pressed-icon commands use LP. */
 	ctx->dsi->mode_flags &= ~MIPI_DSI_MODE_LPM;
 	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x1e);
-	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xc4,
-				     alpha >> 8, alpha & 0xff);
+	mipi_dsi_dcs_write_var_seq_multi(&dsi_ctx, 0xc4,
+					 alpha >> 8, alpha & 0xff);
 	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x24);
-	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x80, alpha >> 8);
-	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x81, alpha & 0xff);
+	mipi_dsi_dcs_write_var_seq_multi(&dsi_ctx, 0x80, alpha >> 8);
+	mipi_dsi_dcs_write_var_seq_multi(&dsi_ctx, 0x81, alpha & 0xff);
 	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x00);
 	ctx->dsi->mode_flags = mode_flags;
 	return dsi_ctx.accum_err;
@@ -1661,7 +1661,7 @@ static int panel_hummer_aa590_lhbm_set(struct panel_hummer_aa590 *ctx,
 		mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x97, 0xd9);
 		mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x98, 0x02);
 		mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x99, 0x78);
-		mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x6e, ctx->lhbm_code);
+		mipi_dsi_dcs_write_var_seq_multi(&dsi_ctx, 0x6e, ctx->lhbm_code);
 	} else {
 		mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x6e, 0x00);
 	}
@@ -1711,8 +1711,6 @@ static int aa590_fp_on_locked(struct panel_hummer_aa590_fp *fp)
 
 static int aa590_fp_off_locked(struct panel_hummer_aa590_fp *fp)
 {
-	int ret;
-
 	if (!fp->active)
 		return 0;
 
