@@ -3522,11 +3522,11 @@
 					 &mc_virt SLAVE_EBI1 QCOM_ICC_TAG_ALWAYS>;
 			interconnect-names = "eva-cfg", "eva-ddr";
 
-			power-domains = <&evacc EVA_CC_MVS0_GDSC>,
-					<&evacc EVA_CC_MVS0C_GDSC>,
+			power-domains = <&evacc EVA_CC_MVS0C_GDSC>,
+					<&evacc EVA_CC_MVS0_GDSC>,
 					<&rpmhpd RPMHPD_MXC>,
 					<&rpmhpd RPMHPD_MMCX>;
-			power-domain-names = "mvs0", "mvs0c", "mxc", "mmcx";
+			power-domain-names = "eva", "core", "mxc", "mmcx";
 
 			resets = <&evacc EVA_CC_MVS0C_CLK_ARES>;
 			reset-names = "cvp_core_reset";
