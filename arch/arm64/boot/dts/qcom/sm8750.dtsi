@@ -3526,7 +3526,7 @@
 					<&evacc EVA_CC_MVS0_GDSC>,
 					<&rpmhpd RPMHPD_MXC>,
 					<&rpmhpd RPMHPD_MMCX>;
-			power-domain-names = "eva", "core", "mxc", "mmcx";
+			power-domain-names = "controller", "core", "mxc", "mmcx";
 
 			resets = <&evacc EVA_CC_MVS0C_CLK_ARES>;
 			reset-names = "cvp_core_reset";
