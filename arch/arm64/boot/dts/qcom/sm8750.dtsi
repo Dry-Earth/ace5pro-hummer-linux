@@ -13,6 +13,7 @@
 #include <dt-bindings/clock/qcom,sm8750-gpucc.h>
 #include <dt-bindings/clock/qcom,sm8750-tcsr.h>
 #include <dt-bindings/clock/qcom,sm8750-videocc.h>
+#include <dt-bindings/clock/qcom,evacc-sm8750.h>
 #include <dt-bindings/dma/qcom-gpi.h>
 #include <dt-bindings/firmware/qcom,scm.h>
 #include <dt-bindings/gpio/gpio.h>
@@ -3495,6 +3496,64 @@
 			#clock-cells = <1>;
 			#reset-cells = <1>;
 			#power-domain-cells = <1>;
+		};
+
+		cvp: cvp@ab00000 {
+			compatible = "qcom,sun-cvp";
+			reg = <0x0 0x0ab00000 0x0 0x100000>;
+			interrupts = <GIC_SPI 94 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 95 IRQ_TYPE_LEVEL_HIGH>;
+
+			clocks = <&gcc GCC_EVA_AXI0C_CLK>,
+				 <&evacc EVA_CC_SLEEP_CLK>,
+				 <&evacc EVA_CC_MVS0C_FREERUN_CLK>,
+				 <&evacc EVA_CC_MVS0C_CLK>,
+				 <&gcc GCC_EVA_AXI0_CLK>,
+				 <&evacc EVA_CC_MVS0_FREERUN_CLK>,
+				 <&evacc EVA_CC_MVS0_CLK>;
+			clock-names = "cvp_axi_clock", "sleep_clk",
+				      "cvp_freerun_clk", "eva0",
+				      "core_axi_clock", "core_freerun_clk",
+				      "core0";
+
+			interconnects = <&gem_noc MASTER_APPSS_PROC QCOM_ICC_TAG_ACTIVE_ONLY
+					 &config_noc SLAVE_EVA_CFG QCOM_ICC_TAG_ACTIVE_ONLY>,
+					<&mmss_noc MASTER_VIDEO_EVA QCOM_ICC_TAG_ALWAYS
+					 &mc_virt SLAVE_EBI1 QCOM_ICC_TAG_ALWAYS>;
+			interconnect-names = "eva-cfg", "eva-ddr";
+
+			power-domains = <&evacc EVA_CC_MVS0_GDSC>,
+					<&evacc EVA_CC_MVS0C_GDSC>,
+					<&rpmhpd RPMHPD_MXC>,
+					<&rpmhpd RPMHPD_MMCX>;
+			power-domain-names = "mvs0", "mvs0c", "mxc", "mmcx";
+
+			resets = <&evacc EVA_CC_MVS0C_CLK_ARES>;
+			reset-names = "cvp_core_reset";
+
+			memory-region = <&cvp_mem>;
+			firmware-name = "evass";
+			pas-id = <26>;
+			soc_ver = <0x20000>;
+			cache-slice-names = "cvpfw", "cvp";
+
+			eva_hlos: eva_hlos {
+				compatible = "qcom,msm-cvp,context-bank";
+				iommus = <&apps_smmu 0x1920 0x20>;
+				dma-coherent;
+			};
+
+			eva_sec_nonpixel: eva_sec_nonpixel {
+				compatible = "qcom,msm-cvp,context-bank";
+				iommus = <&apps_smmu 0x1924 0x20>;
+			};
+
+			eva_sec_pixel: eva_sec_pixel {
+				compatible = "qcom,msm-cvp,context-bank";
+				iommus = <&apps_smmu 0x1923 0x0>;
+			};
+
+			status = "disabled";
 		};
 
 		cci0: cci@ac7b000 {

@@ -340,7 +340,11 @@ static struct msm_cvp_common_data sm8750_common_data[] = {
 	},
 	{
 		.key = "qcom,dsp-enabled",
-		.value = 1,
+		.value = 0,
+	},
+	{
+		.key = "CVP_GDSC_FRAMEWORK_TYPE",
+		.value = 1,	/* GenPD framework */
 	}
 };
 
@@ -1291,9 +1295,109 @@ static struct msm_cvp_platform_data sm8650_data = {
 	.hal_version = DEFAULT_HAL_VER,
 };
 
+static const char * const cvp_sun_cache_slice_names[] = {
+	"cvpfw",
+	"cvp",
+};
+
+static const struct cvp_subcache_desc cvp_sun_desc = {
+	.num_slices  = ARRAY_SIZE(cvp_sun_cache_slice_names),
+	.cache_slice_names = cvp_sun_cache_slice_names,
+};
+
+static const struct cvp_bus_desc cvp_bus_sun_descs[] = {
+	{
+		.name = "eva-cfg",
+		.governor = "performance",
+		.min_bw = 1000,
+		.max_bw = 1000,
+	},
+	{
+		.name = "eva-ddr",
+		.governor = "performance",
+		.min_bw = 1000,
+		.max_bw = 6533000,
+	},
+};
+
+static const u32 cvp_sun_reset_power_states[] = {
+	0x0,  /* cvp_core_reset/core */
+};
+
+static const struct cvp_reset_power_set_desc cvp_sun_reset_power_set_desc = {
+	.count  = ARRAY_SIZE(cvp_sun_reset_power_states),
+	.pwr_stats = cvp_sun_reset_power_states,
+};
+
+static const u32 sun_pd_hw_pc[] = { 0x0, 0x1 };
+
+static const struct cvp_power_domains cvp_sun_power_domains = {
+	.pd_count = ARRAY_SIZE(sun_pd_hw_pc),
+	.power_domain_idx = 2,
+	.gdsc_has_hw_pc = sun_pd_hw_pc,
+};
+
+static const u32 sun_clock_props_data[] = {
+	0x0, 0x0, 0x0, 0x1, 0x0, 0x0, 0x1
+};
+
+static const struct cvp_clock_props cvp_sun_clock_props = {
+	.clock_props = sun_clock_props_data,
+	.count_clkProps = ARRAY_SIZE(sun_clock_props_data),
+};
+
+static const u32 sun_allowed_clock_rates[] = {
+	350000000,
+	400000000,
+	450000000,
+	500000000,
+	550000000,
+};
+
+static const struct cvp_allowed_clock_rates cvp_sun_allowed_clocks = {
+	.clk_rates = sun_allowed_clock_rates,
+	.count = ARRAY_SIZE(sun_allowed_clock_rates),
+};
+
+static const char *const sun_eva_opp_clk_names[] = {
+	"core0",
+	"eva0",
+	NULL,
+};
+
+static const char *const sun_opp_pd_table[] = { "mxc", "mmcx" };
+
+static const struct cvp_ipclite_mappings cvp_sun_ipclite_desc = {
+	.iova_start = 0xFE500000,
+};
+
+static const struct cvp_iommu_context_bank sun_cvp_context_banks[] = {
+	{
+		.name = "eva_hlos",
+		.buffer_type = 0xfff,
+		.iova_start = 0x4b000000,
+		.iova_size  = 0x90000000,
+		.vmid = 0,
+	},
+	{
+		.name = "eva_sec_nonpixel",
+		.buffer_type = 0x741,
+		.iova_start = 0x01000000,
+		.iova_size  = 0x25800000,
+		.vmid = 0xB,
+	},
+	{
+		.name = "eva_sec_pixel",
+		.buffer_type = 0x106,
+		.iova_start = 0x26800000,
+		.iova_size  = 0x24800000,
+		.vmid = 0xA,
+	},
+};
+
 static struct msm_cvp_platform_data sm8750_data = {
 	.common_data = sm8750_common_data,
-	.common_data_length = ARRAY_SIZE(sm8650_common_data),
+	.common_data_length = ARRAY_SIZE(sm8750_common_data),
 	.sku_version = 0,
 	.vpu_ver = VPU_VERSION_5,
 	.ubwc_config = kona_ubwc_data,	/*Reuse Kona setting*/
@@ -1303,6 +1407,25 @@ static struct msm_cvp_platform_data sm8750_data = {
 	.cvp_hfi_msg = cvp_hfi_msg_defs_v1,
 	.hfi_ver = 1,
 	.hal_version = DEFAULT_HAL_VER,
+	.pas_id = 26,
+	.gcc_regs = &cvp_kaanapali_gcc_reg,
+	.ipcc_regs = &cvp_kaanapali_ipcc_reg,
+	.regspace_mappings = &cvp_kaanapali_regspace,
+	.reg_presets = &cvp_kaanapali_reg_presets,
+	.reset_power_sets = &cvp_sun_reset_power_set_desc,
+	.power_domains = &cvp_sun_power_domains,
+	.clock_props = &cvp_sun_clock_props,
+	.clock_ids = cvp_sun_clock_ids,
+	.num_clock_ids = CVP_SUN_CLOCK_IDS_COUNT,
+	.allowed_clk_rates = &cvp_sun_allowed_clocks,
+	.opp_clk_tbl = sun_eva_opp_clk_names,
+	.opp_pd_tbl = sun_opp_pd_table,
+	.opp_pd_tbl_size = ARRAY_SIZE(sun_opp_pd_table),
+	.bus_descs = cvp_bus_sun_descs,
+	.subcache_desc = &cvp_sun_desc,
+	.ipclite_mappings = &cvp_sun_ipclite_desc,
+	.cb_data = sun_cvp_context_banks,
+	.cb_data_size = ARRAY_SIZE(sun_cvp_context_banks),
 };
 
 static struct msm_cvp_platform_data sm8735_data = {

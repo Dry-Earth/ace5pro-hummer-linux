@@ -2425,6 +2425,10 @@
 	status = "okay";
 };
 
+&cvp {
+	status = "okay";
+};
+
 /*
  * The IR blaster on spi5 (stock consumerIr@0, oplus,kookong_ir_spi).
  */

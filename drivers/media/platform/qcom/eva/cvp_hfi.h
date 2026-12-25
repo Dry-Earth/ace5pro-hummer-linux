@@ -9,14 +9,9 @@
 
 #ifdef CONFIG_EVA_SUN
 #include "cvp_hfi_v1.h"
-#endif
-
-#ifdef CONFIG_EVA_ART
+#else
 #include "cvp_hfi_v2.h"
 #endif
-
-/* Both DT-selectable runtime targets use the v2 HFI protocol. */
-#include "cvp_hfi_v2.h"
 
 #include "msm_cvp_resources.h"
 

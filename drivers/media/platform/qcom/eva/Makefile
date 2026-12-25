@@ -33,6 +33,7 @@ msm-eva-y := cvp.o \
 	target/cvp_glymur_clock_ids.o \
 	target/cvp_hawi_hal.o \
 	target/cvp_nordau_hal.o \
-	target/cvp_nordau_clock_ids.o
+	target/cvp_nordau_clock_ids.o \
+	target/cvp_sun_clock_ids.o
 
 obj-$(CONFIG_VIDEO_QCOM_EVA) += msm-eva.o

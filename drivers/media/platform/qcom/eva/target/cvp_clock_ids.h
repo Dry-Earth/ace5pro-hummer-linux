@@ -14,9 +14,11 @@
 #define CVP_GLYMUR_CLOCK_IDS_COUNT		7
 #define CVP_KAANAPALI_CLOCK_IDS_COUNT	7
 #define CVP_NORDAU_CLOCK_IDS_COUNT		7
+#define CVP_SUN_CLOCK_IDS_COUNT		7
 
 extern const u32 cvp_glymur_clock_ids[CVP_GLYMUR_CLOCK_IDS_COUNT];
 extern const u32 cvp_kaanapali_clock_ids[CVP_KAANAPALI_CLOCK_IDS_COUNT];
 extern const u32 cvp_nordau_clock_ids[CVP_NORDAU_CLOCK_IDS_COUNT];
+extern const u32 cvp_sun_clock_ids[CVP_SUN_CLOCK_IDS_COUNT];
 
 #endif /* __CVP_CLOCK_IDS_H__ */
