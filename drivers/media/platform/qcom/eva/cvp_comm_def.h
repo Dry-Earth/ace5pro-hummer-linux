@@ -63,7 +63,9 @@ enum queue_state {
 #endif /* End of CONFIG_EVA_SUN*/
 
 #define CVP_GENPD_ENABLED 1
+#ifndef CONFIG_EVA_SUN
 #define CVP_OPP_ENABLED 1
+#endif
 
 #ifdef CONFIG_EVA_ART
 #define CVP_SYNX_ENABLED 1
