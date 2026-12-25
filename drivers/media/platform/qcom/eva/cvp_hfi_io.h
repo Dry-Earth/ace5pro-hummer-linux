@@ -129,3 +129,4 @@ struct cvp_hfi_io_registers {
 extern const struct cvp_hfi_io_registers cvp_glymur_io_registers;
 extern const struct cvp_hfi_io_registers cvp_kaanapali_io_registers;
 extern const struct cvp_hfi_io_registers cvp_nordau_io_registers;
+extern const struct cvp_hfi_io_registers cvp_pakala_io_registers;

@@ -6,8 +6,13 @@
 
 #include "cvp_pakala_hal.h"
 #include "cvp_pakala_io.h"
+#include "cvp_hfi_io.h"
 
 extern struct cvp_hal_ops hal_ops;
+
+const struct cvp_hfi_io_registers cvp_pakala_io_registers = {
+	CVP_HFI_IO_REGISTERS_INIT,
+};
 
 static int iris_pm_qos_update_pakala(struct iris_hfi_device *device)
 {

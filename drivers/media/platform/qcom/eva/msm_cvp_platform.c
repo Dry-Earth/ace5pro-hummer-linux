@@ -1388,6 +1388,7 @@ static const struct cvp_iommu_context_bank sun_cvp_context_banks[] = {
 };
 
 static struct msm_cvp_platform_data sm8750_data = {
+	.io_registers = &cvp_pakala_io_registers,
 	.common_data = sm8750_common_data,
 	.common_data_length = ARRAY_SIZE(sm8750_common_data),
 	.sku_version = 0,
