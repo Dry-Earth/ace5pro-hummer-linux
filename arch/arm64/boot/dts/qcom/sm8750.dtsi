@@ -3536,6 +3536,7 @@
 			pas-id = <26>;
 			soc_ver = <0x20000>;
 			cache-slice-names = "cvpfw", "cvp";
+			status = "disabled";
 
 			eva_hlos: eva_hlos {
 				compatible = "qcom,msm-cvp,context-bank";
@@ -3552,8 +3553,6 @@
 				compatible = "qcom,msm-cvp,context-bank";
 				iommus = <&apps_smmu 0x1923 0x0>;
 			};
-
-			status = "disabled";
 		};
 
 		cci0: cci@ac7b000 {

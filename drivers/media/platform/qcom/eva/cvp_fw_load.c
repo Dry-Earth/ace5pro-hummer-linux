@@ -11,6 +11,7 @@
 #include <linux/platform_device.h>
 #include <linux/version.h>
 #if (KERNEL_VERSION(6, 3, 0) <= LINUX_VERSION_CODE)
+#include <linux/firmware/qcom/qcom_pas.h>
 #include <linux/firmware/qcom/qcom_scm.h>
 #else
 #include <linux/qcom_scm.h>
@@ -33,7 +34,7 @@ static int __load_fw_to_memory(struct iris_hfi_device *device,
 	const struct firmware *firmware = NULL;
 	char firmware_name[MAX_FIRMWARE_NAME_SIZE] = {0};
 	struct device_node *node = NULL;
-	struct qcom_scm_pas_context *ctx;
+	struct qcom_pas_context *ctx;
 	struct platform_device *pdev = device->res->pdev;
 	struct device *dev = &pdev->dev;
 	struct resource res = {0};
@@ -76,7 +77,7 @@ static int __load_fw_to_memory(struct iris_hfi_device *device,
 
 	if (device->res->cvp_kvm_enable) {
 		dev = device->resources.fw.dev ? : &pdev->dev;
-		ctx = devm_qcom_scm_pas_context_alloc(dev, pas_id, phys, res_size);
+		ctx = devm_qcom_pas_context_alloc(dev, pas_id, phys, res_size);
 		if (!ctx)
 			return -ENOMEM;
 
@@ -105,7 +106,7 @@ static int __load_fw_to_memory(struct iris_hfi_device *device,
 		dprintk(CVP_INFO, "%s: using KVM firmware load path (PAS context and IOMMU)\n",
 			__func__);
 		rc = qcom_mdt_pas_load(ctx, firmware, firmware_name, NULL);
-		qcom_scm_pas_metadata_release(ctx);
+		qcom_pas_metadata_release(ctx);
 		if (rc) {
 			dprintk(CVP_ERR, "%s: error %d loading \"%s\"\n",
 				__func__, rc, firmware_name);
@@ -122,7 +123,7 @@ static int __load_fw_to_memory(struct iris_hfi_device *device,
 				goto err_release_fw;
 			}
 		}
-		rc = qcom_scm_pas_prepare_and_auth_reset(ctx);
+		rc = qcom_pas_prepare_and_auth_reset(ctx);
 		if (rc) {
 			dprintk(CVP_ERR, "%s: error %d authenticating \"%s\"\n",
 				__func__, rc, firmware_name);
@@ -146,7 +147,7 @@ static int __load_fw_to_memory(struct iris_hfi_device *device,
 				__func__, rc, firmware_name);
 			goto err_mem_unmap;
 		}
-		rc = qcom_scm_pas_auth_and_reset(pas_id);
+		rc = qcom_pas_auth_and_reset(pas_id);
 		if (rc) {
 			dprintk(CVP_ERR, "%s: error %d authenticating \"%s\"\n",
 				__func__, rc, firmware_name);
@@ -195,7 +196,7 @@ int load_cvp_fw_impl(struct iris_hfi_device *device)
 
 int unload_cvp_fw_impl(struct iris_hfi_device *device)
 {
-	qcom_scm_pas_shutdown(device->resources.fw.cookie);
+	qcom_pas_shutdown(device->resources.fw.cookie);
 	if (device->res->cvp_kvm_enable &&
 		device->resources.fw.iommu_domain && device->resources.fw.ctx)
 		iommu_unmap(device->resources.fw.iommu_domain, 0, device->resources.fw.ctx->mem_size);

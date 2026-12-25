@@ -295,7 +295,7 @@ typedef void (*msm_cvp_callback) (enum hal_command_response response,
 struct msm_cvp_fw {
 	int cookie;
 	struct device *dev;
-	struct qcom_scm_pas_context *ctx;
+	struct qcom_pas_context *ctx;
 	struct iommu_domain *iommu_domain;
 };
 
