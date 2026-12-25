@@ -351,6 +351,15 @@
 
 	};
 
+	/*
+	 * Project, PCB and RF from SMEM, for rmtfs's OnePlus board block,
+	 * and the SMEM modem feature map the SM8750 modem reads for its IMEI.
+	 */
+	project-info {
+		compatible = "oneplus,project-info";
+		oneplus,modem-feature-map;
+	};
+
 	reserved-memory {
 		/* Four MiB shared with MPSS, below the secure-world reservation. */
 		rmtfs_mem: rmtfs@d7c00000 {
