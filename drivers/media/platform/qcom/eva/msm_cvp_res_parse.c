@@ -1125,7 +1125,7 @@ static int msm_cvp_populate_context_bank(struct device *dev,
 		goto err_setup_cb;
 	}
 
-	rc = dma_coerce_mask_and_coherent(dev, DMA_BIT_MASK(32));
+	rc = dma_coerce_mask_and_coherent(dev, DMA_BIT_MASK(31));
 	if (rc) {
 		dprintk(CVP_ERR, "%s:context bank set mask error", cb->name);
 	}
