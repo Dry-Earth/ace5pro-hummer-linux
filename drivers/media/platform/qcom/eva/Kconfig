@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: GPL-2.0-only
+
+config VIDEO_QCOM_EVA
+	tristate "Qualcomm EVA (Engine for Visual Analytics) driver"
+	depends on ARCH_QCOM || COMPILE_TEST
+	depends on IOMMU_SUPPORT
+	depends on QCOM_SCM
+	depends on QCOM_MDT_LOADER
+	default m if ARCH_QCOM
+	help
+	  Support for the Qualcomm Engine for Visual Analytics (EVA) subsystem
+	  found on recent Snapdragon SoCs. The EVA firmware is loaded through
+	  the secure processor (PAS) and the host talks to it with the HFI
+	  protocol.
+	  Say Y or M here if you want to use the EVA hardware.
