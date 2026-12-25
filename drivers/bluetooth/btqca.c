@@ -22,6 +22,11 @@ static bool pad4_factory_nvm;
 module_param(pad4_factory_nvm, bool, 0400);
 MODULE_PARM_DESC(pad4_factory_nvm, "Use exact-factory new NVM transport format on OnePlus iceland");
 
+/* Delay between unacknowledged Peach TLV patch segments (microseconds). */
+static int brahma_pace_us = 24000;
+module_param(brahma_pace_us, int, 0644);
+MODULE_PARM_DESC(brahma_pace_us, "Delay between WCN7861 Peach TLV patch segments in microseconds");
+
 #include "pad4_nvm_format.h"
 
 int qca_read_soc_version(struct hci_dev *hdev, struct qca_btsoc_version *ver,
@@ -526,8 +531,8 @@ static int qca_tlv_send_segment(struct hci_dev *hdev, int seg_size,
 		 * not queued behind the whole rampatch while its fixed HCI
 		 * command timer is already running.
 		 */
-		if (!err && pace)
-			usleep_range(24000, 25000);
+		if (!err && pace && brahma_pace_us > 0)
+			usleep_range(brahma_pace_us, brahma_pace_us + 1000);
 		return err;
 	}
 
