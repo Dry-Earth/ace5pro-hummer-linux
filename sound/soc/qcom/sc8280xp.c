@@ -571,8 +571,17 @@ static int sc8280xp_add_lpi_link(struct snd_soc_card *card)
 {
 	struct snd_soc_dai_link *links, *va = NULL;
 	struct snd_soc_dai_link_component *platform;
+	struct q6apm_voice_board voice;
 	struct device_node *dais;
 	int i, ret, count = card->num_links;
+
+	/*
+	 * The voice policy PCM takes PCM id 13 when a voice profile is
+	 * installed; LPI capture yields so the two do not collide and fail
+	 * sound card registration with -EBUSY.
+	 */
+	if (!q6apm_voice_board_load(card, &voice))
+		return 0;
 
 	for (i = 0; i < count; i++) {
 		struct snd_soc_dai_link *link = &card->dai_link[i];
