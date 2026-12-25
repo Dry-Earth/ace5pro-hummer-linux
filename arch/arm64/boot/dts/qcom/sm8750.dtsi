@@ -3527,10 +3527,6 @@
 					<&rpmhpd RPMHPD_MXC>,
 					<&rpmhpd RPMHPD_MMCX>;
 			power-domain-names = "mvs0", "mvs0c", "mxc", "mmcx";
-			required-opps = <&rpmhpd_opp_low_svs>,
-					<&rpmhpd_opp_low_svs>,
-					<&rpmhpd_opp_low_svs>,
-					<&rpmhpd_opp_low_svs>;
 
 			resets = <&evacc EVA_CC_MVS0C_CLK_ARES>;
 			reset-names = "cvp_core_reset";

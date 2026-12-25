@@ -1359,14 +1359,6 @@ static const struct cvp_allowed_clock_rates cvp_sun_allowed_clocks = {
 	.count = ARRAY_SIZE(sun_allowed_clock_rates),
 };
 
-static const char *const sun_eva_opp_clk_names[] = {
-	"core0",
-	"eva0",
-	NULL,
-};
-
-static const char *const sun_opp_pd_table[] = { "mxc", "mmcx" };
-
 static const struct cvp_ipclite_mappings cvp_sun_ipclite_desc = {
 	.iova_start = 0xFE500000,
 };
@@ -1418,9 +1410,6 @@ static struct msm_cvp_platform_data sm8750_data = {
 	.clock_ids = cvp_sun_clock_ids,
 	.num_clock_ids = CVP_SUN_CLOCK_IDS_COUNT,
 	.allowed_clk_rates = &cvp_sun_allowed_clocks,
-	.opp_clk_tbl = sun_eva_opp_clk_names,
-	.opp_pd_tbl = sun_opp_pd_table,
-	.opp_pd_tbl_size = ARRAY_SIZE(sun_opp_pd_table),
 	.bus_descs = cvp_bus_sun_descs,
 	.subcache_desc = &cvp_sun_desc,
 	.ipclite_mappings = &cvp_sun_ipclite_desc,

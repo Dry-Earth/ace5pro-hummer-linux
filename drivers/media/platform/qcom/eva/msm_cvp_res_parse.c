@@ -762,34 +762,39 @@ static int __init_power_domains(struct msm_cvp_platform_resources *res, struct m
 	}
 	
 	/*
-	 * Configure OPP clocks (core0 + eva0 scaled together).
+	 * Configure OPP clocks (core0 + eva0 scaled together), when the
+	 * platform provides OPP clock names and an OPP table.
 	 */
-	struct dev_pm_opp_config opp_clk_config = {
-		.clk_names   = platform_data->opp_clk_tbl,
-		.config_clks = dev_pm_opp_config_clks_simple,
-	};
-	
-	ret = devm_pm_opp_set_config(&res->pdev->dev, &opp_clk_config);
-	if (ret) {
-		dprintk(CVP_ERR, "Failed to set OPP clock config: %d\n", ret);
-		return ret;
-	}
-	dprintk(CVP_CORE, "Successfully set OPP clock config for core0 and eva0");
+	if (platform_data->opp_clk_tbl) {
+		struct dev_pm_opp_config opp_clk_config = {
+			.clk_names   = platform_data->opp_clk_tbl,
+			.config_clks = dev_pm_opp_config_clks_simple,
+		};
 
-	// Add opp table
-	ret = devm_pm_opp_of_add_table(&res->pdev->dev);
-	if (ret) {
-		if (ret == -ENODEV) {
-			dprintk(CVP_WARN, "No OPP table in device tree\n");
-			ret = 0;
-		} else {
-			dprintk(CVP_ERR, "Failed to add OPP table: %d\n", ret);
+		ret = devm_pm_opp_set_config(&res->pdev->dev, &opp_clk_config);
+		if (ret) {
+			dprintk(CVP_ERR, "Failed to set OPP clock config: %d\n", ret);
 			return ret;
 		}
+		dprintk(CVP_CORE, "Successfully set OPP clock config for core0 and eva0");
+
+		// Add opp table
+		ret = devm_pm_opp_of_add_table(&res->pdev->dev);
+		if (ret) {
+			if (ret == -ENODEV) {
+				dprintk(CVP_WARN, "No OPP table in device tree\n");
+				ret = 0;
+			} else {
+				dprintk(CVP_ERR, "Failed to add OPP table: %d\n", ret);
+				return ret;
+			}
+		}
+
+		dprintk(CVP_CORE, "Successfully attach opp table");
+	} else {
+		dprintk(CVP_WARN, "OPP clocks not described, running without OPP scaling\n");
 	}
 
-	dprintk(CVP_CORE, "Successfully attach opp table");
-	
 	devm_kfree(&res->pdev->dev, pd_names);
 	return 0;
 }
