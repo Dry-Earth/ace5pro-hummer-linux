@@ -22,8 +22,13 @@ static bool pad4_factory_nvm;
 module_param(pad4_factory_nvm, bool, 0400);
 MODULE_PARM_DESC(pad4_factory_nvm, "Use exact-factory new NVM transport format on OnePlus iceland");
 
-/* Delay between unacknowledged Peach TLV patch segments (microseconds). */
-static int brahma_pace_us = 24000;
+/*
+ * Delay between unacknowledged Peach TLV patch segments (microseconds).
+ * With the 8 Mbps Peach peripheral rate the controller keeps up without the
+ * old 24 ms-per-segment delay (887 segments took ~21 s); 0 is verified on
+ * hummer over repeated power cycles.
+ */
+static int brahma_pace_us;
 module_param(brahma_pace_us, int, 0644);
 MODULE_PARM_DESC(brahma_pace_us, "Delay between WCN7861 Peach TLV patch segments in microseconds");
 
