@@ -1340,6 +1340,8 @@ static void panel_hummer_aa590_fixup_dsc(struct drm_dsc_config *dsc)
 	dsc->scale_increment_interval = 504;
 }
 
+static int panel_hummer_aa590_bl_update_status(struct backlight_device *bl);
+
 static int panel_hummer_aa590_prepare(struct drm_panel *panel)
 {
 	struct panel_hummer_aa590 *ctx = to_panel_hummer_aa590(panel);
@@ -1382,6 +1384,8 @@ static int panel_hummer_aa590_prepare(struct drm_panel *panel)
 	msleep(28); /* TODO: Is this panel-dependent? */
 
 	ctx->panel_on = true;
+	if (ctx->panel.backlight)
+		panel_hummer_aa590_bl_update_status(ctx->panel.backlight);
 
 	return 0;
 }
@@ -1391,6 +1395,8 @@ static int panel_hummer_aa590_disable(struct drm_panel *panel)
 	struct panel_hummer_aa590 *ctx = to_panel_hummer_aa590(panel);
 	int ret;
 
+	/* Stop brightness writes before the panel leaves the active state. */
+	ctx->panel_on = false;
 	ret = panel_hummer_aa590_off(ctx);
 	if (ret < 0)
 		dev_err(&ctx->dsi->dev, "Failed to un-initialize panel: %d\n", ret);
@@ -1520,8 +1526,13 @@ static const struct drm_panel_funcs panel_hummer_aa590_panel_funcs = {
 static int panel_hummer_aa590_bl_update_status(struct backlight_device *bl)
 {
 	struct mipi_dsi_device *dsi = bl_get_data(bl);
+	struct panel_hummer_aa590 *ctx = dev_get_drvdata(&dsi->dev);
 	struct mipi_dsi_multi_context dsi_ctx = { .dsi = dsi };
 	u16 brightness = backlight_get_brightness(bl);
+
+	/* A brightness write racing with disable/unprepare must not touch DSI. */
+	if (!ctx || !ctx->panel_on)
+		return 0;
 
 	/*
 	 * The panel takes the DBV big-endian, as its own vendor commands do
