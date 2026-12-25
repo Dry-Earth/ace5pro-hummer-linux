@@ -6,7 +6,6 @@ config VIDEO_QCOM_EVA
 	depends on IOMMU_SUPPORT
 	depends on QCOM_SCM
 	depends on QCOM_MDT_LOADER
-	default m if ARCH_QCOM
 	help
 	  Support for the Qualcomm Engine for Visual Analytics (EVA) subsystem
 	  found on recent Snapdragon SoCs. The EVA firmware is loaded through
