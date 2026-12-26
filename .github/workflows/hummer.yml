@@ -4,7 +4,9 @@
 # modules-root/lib/modules/<release>/, manifest.json, and tail.erofs (the
 # erofs tail image/boot-tail packs from the release and Dry-Earth/phonewave's
 # hummer branch devices/hummer/boot/tail, with the firmware the boot image
-# carries: GPU, Wi-Fi, Bluetooth, stock-firmware.conf).
+# carries: GPU, Wi-Fi, Bluetooth, stock-firmware.conf). The private per-camera
+# calibrations are checked out from Dry-Earth/hummer-ace5pro-tuning with the
+# HUMMER_TUNING_TOKEN secret and injected into boot/tail/braun before packing.
 #
 # No boot image is made here: devices/boot/android-gki needs the phone's own
 # stock boot.img as the header/AVB template, which does not belong in a
@@ -121,6 +123,17 @@ jobs:
           path: phonewave
           fetch-depth: 1
 
+      - name: Checkout the private camera tuning
+        if: ${{ !inputs.check-dts }}
+        uses: actions/checkout@v4
+        with:
+          repository: Dry-Earth/hummer-ace5pro-tuning
+          token: ${{ secrets.HUMMER_TUNING_TOKEN }}
+          ref: main
+          path: private-tuning
+          fetch-depth: 1
+          sparse-checkout: camera/toml
+
       - name: Assemble the phonewave kernel release
         if: ${{ !inputs.check-dts }}
         run: |
@@ -156,6 +169,9 @@ jobs:
         if: ${{ !inputs.check-dts }}
         run: |
           set -eu
+          mkdir -p phonewave/devices/hummer/boot/tail/braun
+          cp private-tuning/camera/toml/*.toml phonewave/devices/hummer/boot/tail/braun/
+          ls -l phonewave/devices/hummer/boot/tail/braun/
           phonewave/image/boot-tail release/devices-1-hummer \
             phonewave/devices/hummer/boot/tail release/tail.erofs
           ls -l release/tail.erofs
