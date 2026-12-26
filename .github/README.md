@@ -1,23 +1,3 @@
-
-
-## Building
-
-Perpetua builds like any arm64 kernel, with LLVM or a GCC cross compiler
-([requirements](../Documentation/process/changes.rst)). For the OnePlus Pad 4:
-
-```sh
-git clone -b perpetua/v7.3 https://github.com/denialwm/linux-perpetua.git
-cd linux-perpetua
-ARCH=arm64 LLVM=1 devices/config iceland ../build-iceland
-make ARCH=arm64 LLVM=1 O=../build-iceland Image modules
-make ARCH=arm64 LLVM=1 O=../build-iceland \
-     INSTALL_MOD_PATH="$PWD/../modules-iceland" modules_install
-```
-
-`devices/config` merges defconfig with the device's configuration fragments,
-and fails when Kconfig drops an option that one of them asks for. The kernel is
-`../build-iceland/arch/arm64/boot/Image`, with the device tree built in.
-
 ## Booting
 
 Perpetua leaves the bootloader alone. It must be unlocked, and it keeps loading
