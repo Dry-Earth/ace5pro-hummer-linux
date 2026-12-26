@@ -3308,7 +3308,20 @@ static void iris_hfi_pm_handler(struct work_struct *work)
 		return;
 	}
 
-	mutex_lock(&device->lock);
+	/*
+	 * Use trylock: iris_hfi_core_release()/__unload_fw() runs from the SSR
+	 * path while holding device->lock and calls flush_workqueue() on this
+	 * workqueue.  A pm_handler blocked on device->lock would count as a
+	 * running work item and deadlock flush_workqueue(); deferring instead
+	 * lets the flush complete.
+	 */
+	if (!mutex_trylock(&device->lock)) {
+		dprintk(CVP_PWR, "%s: device busy, deferring power collapse\n",
+				__func__);
+		queue_delayed_work(device->iris_pm_workq, &iris_hfi_pm_work,
+			msecs_to_jiffies(device->res->msm_cvp_pwr_collapse_delay));
+		return;
+	}
 	if (gfa_cv.state == DSP_SUSPEND)
 		rc = __power_collapse(device, true);
 	else
