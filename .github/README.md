@@ -1,39 +1,4 @@
-# linux-perpetua
 
-Perpetua is mainline Linux for phones and tablets that ship with an Android
-bootloader. It follows the latest Linux release and carries what a small set
-of devices needs to run it: their device trees, the drivers of their
-components and the fixes they need. The goal is to keep these devices working
-on every new release with as little work per release as possible. Perpetua is
-part of the [Denial](https://github.com/denialwm) project.
-
-Each release has its own branch, `perpetua/v<version>`: the upstream tag
-`v<version>` with Perpetua's commits on top. The upstream README is
-[README](../README).
-
-## Devices
-
-| Codename     | Device                      | SoC                         |
-|--------------|-----------------------------|-----------------------------|
-| `aston`      | OnePlus 12R                 | Qualcomm SM8550             |
-| `barbet`     | Google Pixel 5a             | Qualcomm SM7250             |
-| `erhai`      | OnePlus Pad 3               | Qualcomm SM8750             |
-| `gts7xllite` | Samsung Galaxy Tab S7 FE 5G | Qualcomm SM7225             |
-| `iceland`    | OnePlus Pad 4               | Qualcomm Kaanapali (SM8850) |
-| `ivan`       | OnePlus Nord CE 2 5G        | MediaTek MT6877             |
-| `lavender`   | Xiaomi Redmi Note 7         | Qualcomm SDM660             |
-| `nx809j`     | Nubia RedMagic 11 Pro       | Qualcomm Kaanapali (SM8850) |
-| `oriole`     | Google Pixel 6              | Google Tensor (GS101)       |
-| `p3mini`     | DOOGEE T20 Mini             | Unisoc UMS9230              |
-| `pong`       | Nothing Phone (2)           | Qualcomm SM8475             |
-| `pudding`    | Xiaomi 17                   | Qualcomm Kaanapali (SM8850) |
-| `roadstr`    | Motorola Edge 70            | Qualcomm Eliza              |
-| `rtwo`       | Motorola Edge 40 Pro        | Qualcomm SM8550             |
-| `tb373fu`    | Lenovo Idea Tab Pro         | MediaTek MT6897             |
-
-Every device has its own build: its own kernel image, with its own device tree
-built in, and its own configuration. `devices/<codename>/` holds each device,
-and [devices/README](../devices/README) describes the layout.
 
 ## Building
 
