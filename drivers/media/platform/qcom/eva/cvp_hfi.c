@@ -277,6 +277,13 @@ static int __dsp_suspend(struct iris_hfi_device *device, bool force)
 {
 	int rc;
 
+	/*
+	 * NOTE: cvp_dsp_suspend(force=false) calls dsp_session_exist(), which
+	 * takes core->lock.  This runs from iris_hfi_pm_handler() while holding
+	 * device->lock, whereas handle_sys_error() holds core->lock and takes
+	 * device->lock in core_release -> ABBA deadlock after a firmware WDOG.
+	 * msm_cvp_dsp_disable is true on CONFIG_EVA_SUN (no DSP stack).
+	 */
 	if (msm_cvp_dsp_disable)
 		return 0;
 

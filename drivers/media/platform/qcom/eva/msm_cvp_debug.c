@@ -49,7 +49,20 @@ bool msm_cvp_cacheop_enabled = true;
 bool msm_cvp_cacheop_disabled = true;
 bool msm_cvp_probe_allowed = true;
 int msm_cvp_clock_voting = !1;
+#ifdef CONFIG_EVA_SUN
+/*
+ * Mainline has no downstream in-kernel fastrpc/DSP (CVP_DSP_ENABLED is off for
+ * sun). Keep the DSP paths disabled so the power-collapse worker never calls
+ * cvp_dsp_suspend() -> dsp_session_exist() -> mutex_lock(&core->lock) while
+ * holding device->lock.  That is an ABBA deadlock against handle_sys_error()
+ * (firmware WDOG/SSR), which holds core->lock and then takes device->lock in
+ * core_release; it used to hang every subsequent open()/SESSION ioctl until
+ * reboot.
+ */
+bool msm_cvp_dsp_disable = true;
+#else
 bool msm_cvp_dsp_disable = !true;
+#endif
 #ifdef CVP_MMRM_ENABLED
 bool msm_cvp_mmrm_enabled = true;
 #else
