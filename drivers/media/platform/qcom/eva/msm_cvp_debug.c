@@ -71,7 +71,18 @@ bool msm_cvp_mmrm_enabled = !true;
 bool msm_cvp_dcvs_disable = !true;
 int msm_cvp_minidump_enable = !1;
 int cvp_kernel_fence_enabled = 2;
+#ifdef CONFIG_EVA_SUN
+/*
+ * Mainline port: a firmware NOC fault (err 0x16 / HFI_EVENT_SYS_ERROR) is a
+ * recoverable SSR, not a reason to BUG_ON() the whole phone.  With this set
+ * msm_cvp_noc_error_info() marks the fault non-fatal (non_fatal_pagefaults=1)
+ * and the normal core_release / firmware reload path runs instead of
+ * msm_cvp_bug_on() -> kernel BUG at msm_cvp_common.c:198.
+ */
+int msm_cvp_smmu_fault_recovery = 1;
+#else
 int msm_cvp_smmu_fault_recovery = !1;
+#endif
 int msm_cvp_iova_leak_recovery = 1;
 #ifdef CVP_SW_DBG_BUF_ENABLED
 int msm_cvp_sw_dbg_buf_dump = 1;
