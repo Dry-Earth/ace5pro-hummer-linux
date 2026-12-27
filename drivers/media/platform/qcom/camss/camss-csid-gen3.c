@@ -9,11 +9,16 @@
 #include <linux/interrupt.h>
 #include <linux/io.h>
 #include <linux/kernel.h>
+#include <linux/moduleparam.h>
 #include <linux/of.h>
 
 #include "camss.h"
 #include "camss-csid.h"
 #include "camss-csid-gen3.h"
+
+static int rdi_vc;
+module_param(rdi_vc, int, 0644);
+MODULE_PARM_DESC(rdi_vc, "CSI virtual channel captured by RDI paths (debug)");
 
 #define CSID_IO_PATH_CFG0(csid)		(0x4 * (csid))
 #define		OUTPUT_IFE_EN			0x100
@@ -252,8 +257,8 @@ static void csid_configure_stream(struct csid_device *csid, u8 enable)
 	/* Loop through all enabled ports and configure a stream for each */
 	for (i = 0; i < MSM_CSID_MAX_SRC_STREAMS; i++)
 		if (csid->phy.en_vc & BIT(i)) {
-			__csid_configure_rdi_stream(csid, enable, i, 0);
-			__csid_configure_rx(csid, &csid->phy, 0);
+			__csid_configure_rdi_stream(csid, enable, i, rdi_vc);
+			__csid_configure_rx(csid, &csid->phy, rdi_vc);
 			__csid_ctrl_rdi(csid, enable, i);
 		}
 }
