@@ -393,6 +393,13 @@ static struct cpufreq_driver scmi_cpufreq_driver = {
 	.exit	= scmi_cpufreq_exit,
 	.register_em	= scmi_cpufreq_register_em,
 	.set_boost	= cpufreq_boost_set_sw,
+	/*
+	 * Qualcomm Oryon phones ship their top OPPs (4.2/4.32 GHz on SM8750)
+	 * as boost frequencies and stock runs at them by default.  Android
+	 * userspace never writes the global boost file, so without this the
+	 * prime cluster stayed capped at 4.09 GHz.
+	 */
+	.boost_enabled	= true,
 };
 
 static bool scmi_dev_used_by_cpus(struct device *scmi_dev)
