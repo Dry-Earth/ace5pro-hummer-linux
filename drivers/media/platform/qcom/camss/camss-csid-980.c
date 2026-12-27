@@ -26,6 +26,9 @@ MODULE_PARM_DESC(rdi_dt_id, "RDI DT_ID override (-1 = derive from VC, debug)");
 static int rdi_vc1 = -1;
 module_param(rdi_vc1, int, 0644);
 MODULE_PARM_DESC(rdi_vc1, "CSI virtual channel for RDI1 (-1 = same as rdi_vc, debug)");
+static int rdi1_dt = -1;
+module_param(rdi1_dt, int, 0644);
+MODULE_PARM_DESC(rdi1_dt, "CSI data type for RDI1 (-1 = from format, debug)");
 
 /* Reset and Command Registers */
 #define CSID_RST_CFG				0xC
@@ -295,7 +298,7 @@ static void __csid_configure_rdi_stream(struct csid_device *csid, u8 enable, u8 
 	/* note: for non-RDI path, this should be format->decode_format */
 	val |= DECODE_FORMAT_PAYLOAD_ONLY << RDI_CFG0_DECODE_FORMAT;
 	val |= vc << RDI_CFG0_VC;
-	val |= format->data_type << RDI_CFG0_DT;
+	val |= ((port == 1 && rdi1_dt >= 0) ? rdi1_dt : format->data_type) << RDI_CFG0_DT;
 	val |= dt_id << RDI_CFG0_DT_ID;
 	writel(val, csid->base + rdi_cfg0_offset);
 
