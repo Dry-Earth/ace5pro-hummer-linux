@@ -682,8 +682,11 @@
 		 */
 
 		/*
-		 * Stock sys-therm-0: the CPUs, the GPU and the DSPs are
-		 * throttled from 88 C and the tablet shuts down at 100 C.
+		 * Stock sys-therm-0: trip-config0 throttles at 78 C with 8 C
+		 * hysteresis (CPU mx/cx pause, GPU from cooling state 5 and
+		 * CDSP from its level 5); stock trip-config1 at 80 C hotplugs
+		 * cpu3-7, which mainline has no CPU hotplug cooling device
+		 * for, so the 78 C passive trip carries the AP throttling.
 		 */
 		xo-thermal {
 			polling-delay-passive = <250>;
@@ -693,8 +696,8 @@
 
 			trips {
 				xo_passive: xo-passive {
-					temperature = <88000>;
-					hysteresis = <2000>;
+					temperature = <78000>;
+					hysteresis = <8000>;
 					type = "passive";
 				};
 
@@ -710,7 +713,7 @@
 					trip = <&xo_passive>;
 					cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
 							 <&cpu6 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
-							 <&gpu THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+							 <&gpu 5 THERMAL_NO_LIMIT>;
 				};
 
 				/* As stock: the CDSP from its level 5 up. */
@@ -2518,3 +2521,273 @@
 		status = "okay";
 	};
 };
+
+/*
+ * Stock thermal trip alignment for the SoC TSENS zones (stock vendor fdt):
+ * - CPU TSENS: emergency throttle at 110 C (10 C hysteresis), hot at 115 C
+ *   (stock uses cpu-pause there; mainline uses cpufreq cooling as the closest
+ *   equivalent), critical stays at 125 C.
+ * - CPUSS TSENS: only 125 C / 1 C passive (no early throttle).
+ * - GPU TSENS: stock tj_cfg at 95 C / 5 C full-range GPU cooling; the
+ *   secondary 115 C trip matches stock hot threshold.
+ */
+&cpu_0_0_0_alert0 {
+	temperature = <110000>;
+	hysteresis = <10000>;
+};
+
+&cpu_0_0_0_alert1 {
+	temperature = <115000>;
+	hysteresis = <0>;
+};
+
+&cpu_0_0_1_alert0 {
+	temperature = <110000>;
+	hysteresis = <10000>;
+};
+
+&cpu_0_0_1_alert1 {
+	temperature = <115000>;
+	hysteresis = <0>;
+};
+
+&cpu_0_1_0_alert0 {
+	temperature = <110000>;
+	hysteresis = <10000>;
+};
+
+&cpu_0_1_0_alert1 {
+	temperature = <115000>;
+	hysteresis = <0>;
+};
+
+&cpu_0_1_1_alert0 {
+	temperature = <110000>;
+	hysteresis = <10000>;
+};
+
+&cpu_0_1_1_alert1 {
+	temperature = <115000>;
+	hysteresis = <0>;
+};
+
+&cpu_0_2_0_alert0 {
+	temperature = <110000>;
+	hysteresis = <10000>;
+};
+
+&cpu_0_2_0_alert1 {
+	temperature = <115000>;
+	hysteresis = <0>;
+};
+
+&cpu_0_2_1_alert0 {
+	temperature = <110000>;
+	hysteresis = <10000>;
+};
+
+&cpu_0_2_1_alert1 {
+	temperature = <115000>;
+	hysteresis = <0>;
+};
+
+&cpu_0_3_0_alert0 {
+	temperature = <110000>;
+	hysteresis = <10000>;
+};
+
+&cpu_0_3_0_alert1 {
+	temperature = <115000>;
+	hysteresis = <0>;
+};
+
+&cpu_0_3_1_alert0 {
+	temperature = <110000>;
+	hysteresis = <10000>;
+};
+
+&cpu_0_3_1_alert1 {
+	temperature = <115000>;
+	hysteresis = <0>;
+};
+
+&cpu_0_4_0_alert0 {
+	temperature = <110000>;
+	hysteresis = <10000>;
+};
+
+&cpu_0_4_0_alert1 {
+	temperature = <115000>;
+	hysteresis = <0>;
+};
+
+&cpu_0_4_1_alert0 {
+	temperature = <110000>;
+	hysteresis = <10000>;
+};
+
+&cpu_0_4_1_alert1 {
+	temperature = <115000>;
+	hysteresis = <0>;
+};
+
+&cpu_0_5_0_alert0 {
+	temperature = <110000>;
+	hysteresis = <10000>;
+};
+
+&cpu_0_5_0_alert1 {
+	temperature = <115000>;
+	hysteresis = <0>;
+};
+
+&cpu_0_5_1_alert0 {
+	temperature = <110000>;
+	hysteresis = <10000>;
+};
+
+&cpu_0_5_1_alert1 {
+	temperature = <115000>;
+	hysteresis = <0>;
+};
+
+&cpu_1_0_0_alert0 {
+	temperature = <110000>;
+	hysteresis = <10000>;
+};
+
+&cpu_1_0_0_alert1 {
+	temperature = <115000>;
+	hysteresis = <0>;
+};
+
+&cpu_1_0_1_alert0 {
+	temperature = <110000>;
+	hysteresis = <10000>;
+};
+
+&cpu_1_0_1_alert1 {
+	temperature = <115000>;
+	hysteresis = <0>;
+};
+
+&cpu_1_1_0_alert0 {
+	temperature = <110000>;
+	hysteresis = <10000>;
+};
+
+&cpu_1_1_0_alert1 {
+	temperature = <115000>;
+	hysteresis = <0>;
+};
+
+&cpu_1_1_1_alert0 {
+	temperature = <110000>;
+	hysteresis = <10000>;
+};
+
+&cpu_1_1_1_alert1 {
+	temperature = <115000>;
+	hysteresis = <0>;
+};
+
+&cpuss_0_0_alert0 {
+	temperature = <125000>;
+	hysteresis = <1000>;
+};
+
+&cpuss_0_1_alert0 {
+	temperature = <125000>;
+	hysteresis = <1000>;
+};
+
+&cpuss_1_0_alert0 {
+	temperature = <125000>;
+	hysteresis = <1000>;
+};
+
+&cpuss_1_1_alert0 {
+	temperature = <125000>;
+	hysteresis = <1000>;
+};
+
+&gpuss0_alert0 {
+	temperature = <95000>;
+	hysteresis = <5000>;
+};
+
+&gpuss0_alert1 {
+	temperature = <115000>;
+	hysteresis = <0>;
+};
+
+&gpuss1_alert0 {
+	temperature = <95000>;
+	hysteresis = <5000>;
+};
+
+&gpuss1_alert1 {
+	temperature = <115000>;
+	hysteresis = <0>;
+};
+
+&gpuss2_alert0 {
+	temperature = <95000>;
+	hysteresis = <5000>;
+};
+
+&gpuss2_alert1 {
+	temperature = <115000>;
+	hysteresis = <0>;
+};
+
+&gpuss3_alert0 {
+	temperature = <95000>;
+	hysteresis = <5000>;
+};
+
+&gpuss3_alert1 {
+	temperature = <115000>;
+	hysteresis = <0>;
+};
+
+&gpuss4_alert0 {
+	temperature = <95000>;
+	hysteresis = <5000>;
+};
+
+&gpuss4_alert1 {
+	temperature = <115000>;
+	hysteresis = <0>;
+};
+
+&gpuss5_alert0 {
+	temperature = <95000>;
+	hysteresis = <5000>;
+};
+
+&gpuss5_alert1 {
+	temperature = <115000>;
+	hysteresis = <0>;
+};
+
+&gpuss6_alert0 {
+	temperature = <95000>;
+	hysteresis = <5000>;
+};
+
+&gpuss6_alert1 {
+	temperature = <115000>;
+	hysteresis = <0>;
+};
+
+&gpuss7_alert0 {
+	temperature = <95000>;
+	hysteresis = <5000>;
+};
+
+&gpuss7_alert1 {
+	temperature = <115000>;
+	hysteresis = <0>;
+};
+
