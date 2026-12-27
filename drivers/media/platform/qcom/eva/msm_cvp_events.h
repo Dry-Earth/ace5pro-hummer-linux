@@ -43,9 +43,11 @@
 // Since Chrome supports to parse the event “tracing_mark_write” by default
 // so we can re-use this to display your own events in Chrome
 // enable command as below:
-// adb shell "echo 1 > /sys/kernel/tracing/events/msm_cvp/tracing_mark_write/enable"
+// adb shell "echo 1 > /sys/kernel/tracing/events/msm_cvp/eva_tracing_mark_write/enable"
+// Renamed from tracing_mark_write so EVA can be built in without colliding
+// with the DRM DPU's tracing_mark_write tracepoint symbols.
 
-TRACE_EVENT(tracing_mark_write,
+TRACE_EVENT(eva_tracing_mark_write,
 	TP_PROTO(char trace_type, const struct task_struct *task,
 		const char *name, int value),
 	TP_ARGS(trace_type, task, name, value),
@@ -75,8 +77,8 @@ TRACE_EVENT(tracing_mark_write,
 		trace_tracing_mark_write(current->tgid, name, 1)
 */
 
-#define CVPKERNEL_ATRACE_END(name) trace_tracing_mark_write('E', current, name, 0)
-#define CVPKERNEL_ATRACE_BEGIN(name) trace_tracing_mark_write('B', current, name, 0)
+#define CVPKERNEL_ATRACE_END(name) trace_eva_tracing_mark_write('E', current, name, 0)
+#define CVPKERNEL_ATRACE_BEGIN(name) trace_eva_tracing_mark_write('B', current, name, 0)
 
 #endif  // #ifdef USE_PERFETTO
 
