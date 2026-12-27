@@ -11,10 +11,15 @@
 #include <linux/interrupt.h>
 #include <linux/io.h>
 #include <linux/kernel.h>
+#include <linux/moduleparam.h>
 #include <linux/of.h>
 #include "camss.h"
 #include "camss-csid.h"
 #include "camss-csid-gen3.h"
+
+static int rdi_vc;
+module_param(rdi_vc, int, 0644);
+MODULE_PARM_DESC(rdi_vc, "CSI virtual channel captured by RDI paths (debug)");
 
 /* Reset and Command Registers */
 #define CSID_RST_CFG				0xC
@@ -314,8 +319,8 @@ static void csid_configure_stream(struct csid_device *csid, u8 enable)
 
 	for (i = 0; i < MSM_CSID_MAX_SRC_STREAMS_980; i++) {
 		if (csid->phy.en_vc & BIT(i)) {
-			__csid_configure_rdi_stream(csid, enable, i, 0);
-			__csid_configure_rx_vc(csid, 0);
+			__csid_configure_rdi_stream(csid, enable, i, rdi_vc);
+			__csid_configure_rx_vc(csid, rdi_vc);
 
 			for (k = 0; k < CAMSS_INIT_BUF_COUNT; k++) {
 				__csid_aup_update(csid, i);
