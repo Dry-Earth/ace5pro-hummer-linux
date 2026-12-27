@@ -26,9 +26,14 @@ MODULE_PARM_DESC(rdi_dt_id, "RDI DT_ID override (-1 = derive from VC, debug)");
 static int rdi_vc1 = -1;
 module_param(rdi_vc1, int, 0644);
 MODULE_PARM_DESC(rdi_vc1, "CSI virtual channel for RDI1 (-1 = same as rdi_vc, debug)");
-static int rdi1_dt = -1;
+/*
+ * The hummer IMX906 sends its 2PD phase stream (4096x768) on RDI1 with the
+ * user-defined 0x30 data type in normal preview mode. Default to it; pass
+ * rdi1_dt=-1 on the command line to use the subdev format's data type.
+ */
+static int rdi1_dt = 0x30;
 module_param(rdi1_dt, int, 0644);
-MODULE_PARM_DESC(rdi1_dt, "CSI data type for RDI1 (-1 = from format, debug)");
+MODULE_PARM_DESC(rdi1_dt, "CSI data type for RDI1 (-1 = from format)");
 
 /* Reset and Command Registers */
 #define CSID_RST_CFG				0xC
