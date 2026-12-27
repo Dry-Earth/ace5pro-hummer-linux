@@ -26,7 +26,9 @@
 #include <linux/soc/qcom/llcc-qcom.h>
 #include <linux/version.h>
 #include <linux/pm_domain.h>
-#if (KERNEL_VERSION(6, 3, 0) <= LINUX_VERSION_CODE)
+#if (KERNEL_VERSION(7, 4, 0) <= LINUX_VERSION_CODE)
+#include <linux/firmware/qcom/qcom_pas.h>
+#elif (KERNEL_VERSION(6, 3, 0) <= LINUX_VERSION_CODE)
 #include <linux/firmware/qcom/qcom_scm.h>
 #else
 #include <linux/qcom_scm.h>
@@ -1116,11 +1118,15 @@ int __tzbsp_set_cvp_state(enum tzbsp_subsys_state state)
 {
 	int rc = 0;
 
+#if (KERNEL_VERSION(7, 4, 0) <= LINUX_VERSION_CODE)
+	rc = qcom_pas_set_remote_state(state, TZBSP_CVP_PAS_ID);
+#else
 	rc = qcom_scm_set_remote_state(state, TZBSP_CVP_PAS_ID);
+#endif
 	dprintk(CVP_CORE, "Set state %d, resp %d\n", state, rc);
 
 	if (rc) {
-		dprintk(CVP_ERR, "Failed qcom_scm_set_remote_state %d\n", rc);
+		dprintk(CVP_ERR, "Failed set_remote_state %d\n", rc);
 		return rc;
 	}
 
