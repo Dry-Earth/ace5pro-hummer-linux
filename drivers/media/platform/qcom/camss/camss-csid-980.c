@@ -20,6 +20,9 @@
 static int rdi_vc;
 module_param(rdi_vc, int, 0644);
 MODULE_PARM_DESC(rdi_vc, "CSI virtual channel captured by RDI paths (debug)");
+static int rdi_dt_id = -1;
+module_param(rdi_dt_id, int, 0644);
+MODULE_PARM_DESC(rdi_dt_id, "RDI DT_ID override (-1 = derive from VC, debug)");
 
 /* Reset and Command Registers */
 #define CSID_RST_CFG				0xC
@@ -277,7 +280,7 @@ static void __csid_configure_rdi_stream(struct csid_device *csid, u8 enable, u8 
 	 *
 	 * CID   : VC 3:0 << 2 | DT_ID 1:0
 	 */
-	u8 dt_id = vc & 0x03;
+	u8 dt_id = rdi_dt_id >= 0 ? rdi_dt_id : (vc & 0x03);
 	u32 rdi_cfg0_offset = CSID_RDI_CFG0(port);
 	u32 rdi_cfg1_offset = CSID_RDI_CFG1(port);
 	u32 rdi_ctrl_offset = CSID_RDI_CTRL(port);
