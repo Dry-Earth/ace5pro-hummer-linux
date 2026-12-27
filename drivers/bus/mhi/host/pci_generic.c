@@ -14,6 +14,7 @@
 #include <linux/module.h>
 #include <linux/pci.h>
 #include <linux/pm_runtime.h>
+#include <linux/property.h>
 #include <linux/timer.h>
 #include <linux/workqueue.h>
 
@@ -322,6 +323,8 @@ static const struct mhi_channel_config modem_qcom_v1_mhi_channels[] = {
 	MHI_CHANNEL_CONFIG_DL(15, "QMI", 4, 0),
 	MHI_CHANNEL_CONFIG_UL(20, "IPCR", 8, 0),
 	MHI_CHANNEL_CONFIG_DL(21, "IPCR", 8, 0),
+	MHI_CHANNEL_CONFIG_UL(32, "DUN", 32, 0),
+	MHI_CHANNEL_CONFIG_DL(33, "DUN", 32, 0),
 	MHI_CHANNEL_CONFIG_UL_FP(34, "FIREHOSE", 32, 0),
 	MHI_CHANNEL_CONFIG_DL_FP(35, "FIREHOSE", 32, 0),
 	MHI_CHANNEL_CONFIG_UL(46, "IP_SW0", 64, 2),
@@ -415,6 +418,45 @@ static const struct mhi_pci_dev_info mhi_qcom_sdx55_info = {
 	.sideband_wake = false,
 };
 
+/* The flashless SDX55M boots over Sahara and exports a separate EFS channel. */
+static const struct mhi_channel_config mhi_qcom_sdx55_fusion_channels[] = {
+	MHI_CHANNEL_CONFIG_UL_SBL(2, "SAHARA", 128, 1),
+	MHI_CHANNEL_CONFIG_DL_SBL(3, "SAHARA", 128, 1),
+	MHI_CHANNEL_CONFIG_UL(10, "SAHARA_EFS", 64, 1),
+	MHI_CHANNEL_CONFIG_DL(11, "SAHARA_EFS", 64, 1),
+	MHI_CHANNEL_CONFIG_UL(14, "QMI", 64, 1),
+	MHI_CHANNEL_CONFIG_DL(15, "QMI", 64, 2),
+	MHI_CHANNEL_CONFIG_UL(20, "IPCR", 64, 2),
+	MHI_CHANNEL_CONFIG_DL(21, "IPCR", 64, 2),
+	MHI_CHANNEL_CONFIG_HW_UL(100, "IP_HW0", 512, 3),
+	MHI_CHANNEL_CONFIG_HW_DL(101, "IP_HW0", 512, 4),
+};
+
+static struct mhi_event_config mhi_qcom_sdx55_fusion_events[] = {
+	MHI_EVENT_CONFIG_CTRL(0, 32),
+	MHI_EVENT_CONFIG_SW_DATA(1, 256),
+	MHI_EVENT_CONFIG_SW_DATA(2, 256),
+	MHI_EVENT_CONFIG_HW_DATA(3, 1024, 100),
+	MHI_EVENT_CONFIG_HW_DATA(4, 2048, 101),
+};
+
+static const struct mhi_controller_config mhi_qcom_sdx55_fusion_config = {
+	.max_channels = 128,
+	.timeout_ms = 8000,
+	.num_channels = ARRAY_SIZE(mhi_qcom_sdx55_fusion_channels),
+	.ch_cfg = mhi_qcom_sdx55_fusion_channels,
+	.num_events = ARRAY_SIZE(mhi_qcom_sdx55_fusion_events),
+	.event_cfg = mhi_qcom_sdx55_fusion_events,
+};
+
+static const struct mhi_pci_dev_info mhi_qcom_sdx55_fusion_info = {
+	.name = "qcom-sdx55m-fusion",
+	.config = &mhi_qcom_sdx55_fusion_config,
+	.bar_num = MHI_PCI_DEFAULT_BAR_NUM,
+	.dma_data_width = 32,
+	.mru_default = 32768,
+};
+
 static const struct mhi_pci_dev_info mhi_qcom_sdx35_info = {
 	.name = "qcom-sdx35m",
 	.config = &modem_qcom_v2_mhiv_config,
@@ -481,6 +523,16 @@ static const struct mhi_pci_dev_info mhi_quectel_em1xx_info = {
 static const struct mhi_pci_dev_info mhi_quectel_rm5xx_info = {
 	.name = "quectel-rm5xx",
 	.edl = "qcom/prog_firehose_sdx6x.elf",
+	.config = &modem_quectel_em1xx_config,
+	.bar_num = MHI_PCI_DEFAULT_BAR_NUM,
+	.dma_data_width = 32,
+	.mru_default = 32768,
+	.sideband_wake = true,
+};
+
+static const struct mhi_pci_dev_info mhi_quectel_rm500q_info = {
+	.name = "quectel-rm500q",
+	.edl = "qcom/sdx55m/edl.mbn",
 	.config = &modem_quectel_em1xx_config,
 	.bar_num = MHI_PCI_DEFAULT_BAR_NUM,
 	.dma_data_width = 32,
@@ -732,6 +784,8 @@ static const struct mhi_channel_config mhi_sierra_em919x_channels[] = {
 	MHI_CHANNEL_CONFIG_DL(13, "MBIM", 128, 0),
 	MHI_CHANNEL_CONFIG_UL(14, "QMI", 32, 0),
 	MHI_CHANNEL_CONFIG_DL(15, "QMI", 32, 0),
+	MHI_CHANNEL_CONFIG_UL(18, "IP_CTRL", 32, 0),
+	MHI_CHANNEL_CONFIG_DL(19, "IP_CTRL", 32, 0),
 	MHI_CHANNEL_CONFIG_UL(32, "DUN", 32, 0),
 	MHI_CHANNEL_CONFIG_DL(33, "DUN", 32, 0),
 	MHI_CHANNEL_CONFIG_HW_UL(100, "IP_HW0", 512, 1),
@@ -976,6 +1030,9 @@ static const struct pci_device_id mhi_pci_id_table[] = {
 	/* Telit FN980 hardware revision v1 */
 	{ PCI_DEVICE_SUB(PCI_VENDOR_ID_QCOM, 0x0306, 0x1C5D, 0x2000),
 		.driver_data = (kernel_ulong_t) &mhi_telit_fn980_hw_v1_info },
+	/* Quectel RM500Q-AE (sdx55), uses the same vid:pid as qcom-sdx55m */
+	{ PCI_DEVICE_SUB(PCI_VENDOR_ID_QCOM, 0x0306, PCI_VENDOR_ID_QCOM, 0x5002),
+		.driver_data = (kernel_ulong_t) &mhi_quectel_rm500q_info },
 	{ PCI_DEVICE(PCI_VENDOR_ID_QCOM, 0x0306),
 		.driver_data = (kernel_ulong_t) &mhi_qcom_sdx55_info },
 	/* Telit FN990 */
@@ -1098,6 +1155,7 @@ struct mhi_pci_device {
 	struct timer_list health_check_timer;
 	unsigned long status;
 	bool no_m3;
+	bool keep_active;
 	bool reset_on_remove;
 };
 
@@ -1118,6 +1176,7 @@ static void mhi_pci_status_cb(struct mhi_controller *mhi_cntrl,
 			      enum mhi_callback cb)
 {
 	struct pci_dev *pdev = to_pci_dev(mhi_cntrl->cntrl_dev);
+	struct mhi_pci_device *mhi_pdev = pci_get_drvdata(pdev);
 
 	/* Nothing to do for now */
 	switch (cb) {
@@ -1127,7 +1186,8 @@ static void mhi_pci_status_cb(struct mhi_controller *mhi_cntrl,
 		pm_runtime_forbid(&pdev->dev);
 		break;
 	case MHI_CB_EE_MISSION_MODE:
-		pm_runtime_allow(&pdev->dev);
+		if (!mhi_pdev->keep_active)
+			pm_runtime_allow(&pdev->dev);
 		break;
 	default:
 		break;
@@ -1224,7 +1284,7 @@ static int mhi_pci_get_irqs(struct mhi_controller *mhi_cntrl,
 		mhi_cntrl->nr_irqs = 1;
 	}
 
-	irq = devm_kcalloc(&pdev->dev, mhi_cntrl->nr_irqs, sizeof(int), GFP_KERNEL);
+	irq = devm_kzalloc_objs(&pdev->dev, int, mhi_cntrl->nr_irqs);
 	if (!irq)
 		return -ENOMEM;
 
@@ -1370,12 +1430,18 @@ static int mhi_pci_probe(struct pci_dev *pdev, const struct pci_device_id *id)
 	struct mhi_pci_device *mhi_pdev;
 	struct mhi_controller *mhi_cntrl;
 	unsigned int dma_data_width;
+	const char *fw = NULL;
 	int err;
+
+	/* The flashless modem and the Foxconn card share their PCI IDs. */
+	if (info == &mhi_foxconn_sdx55_info &&
+	    !device_property_read_string(&pdev->dev, "firmware-name", &fw))
+		info = &mhi_qcom_sdx55_fusion_info;
 
 	dev_info(&pdev->dev, "MHI PCI device found: %s\n", info->name);
 
 	/* mhi_pdev.mhi_cntrl must be zero-initialized */
-	mhi_pdev = devm_kzalloc(&pdev->dev, sizeof(*mhi_pdev), GFP_KERNEL);
+	mhi_pdev = devm_kzalloc_obj(&pdev->dev, *mhi_pdev);
 	if (!mhi_pdev)
 		return -ENOMEM;
 
@@ -1398,7 +1464,7 @@ static int mhi_pci_probe(struct pci_dev *pdev, const struct pci_device_id *id)
 	mhi_cntrl->cntrl_dev = &pdev->dev;
 	mhi_cntrl->iova_start = 0;
 	mhi_cntrl->iova_stop = (dma_addr_t)DMA_BIT_MASK(dma_data_width);
-	mhi_cntrl->fw_image = info->fw;
+	mhi_cntrl->fw_image = fw ?: info->fw;
 	mhi_cntrl->edl_image = info->edl;
 	mhi_cntrl->no_m3 = info->no_m3;
 
@@ -1411,6 +1477,8 @@ static int mhi_pci_probe(struct pci_dev *pdev, const struct pci_device_id *id)
 	mhi_cntrl->name = info->name;
 
 	mhi_pdev->no_m3 = info->no_m3;
+	/* Fusion loses the link in runtime M3 but supports system suspend. */
+	mhi_pdev->keep_active = info == &mhi_qcom_sdx55_fusion_info;
 
 	if (!pdev->is_virtfn)
 		mhi_pdev->reset_on_remove = info->reset_on_remove;

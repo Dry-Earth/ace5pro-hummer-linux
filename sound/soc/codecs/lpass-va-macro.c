@@ -454,7 +454,7 @@ static const struct regmap_config va_regmap_config = {
 	.reg_bits = 32,
 	.val_bits = 32,
 	.reg_stride = 4,
-	.cache_type = REGCACHE_FLAT,
+	.cache_type = REGCACHE_MAPLE,
 	.reg_defaults = va_defaults,
 	.num_reg_defaults = ARRAY_SIZE(va_defaults),
 	.max_register = VA_MAX_OFFSET,
@@ -1561,7 +1561,7 @@ static int va_macro_register_fsgen_output(struct va_macro *va)
 	struct device_node *np = dev->of_node;
 	const char *parent_clk_name;
 	const char *clk_name = "fsgen";
-	struct clk_init_data init;
+	struct clk_init_data init = {};
 	int ret;
 
 	if (va->has_npl_clk)
@@ -1677,6 +1677,14 @@ static int va_macro_set_lpass_codec_version(struct va_macro *va)
 		default:
 			break;
 		}
+	} else if (maj == 4) {
+		switch (min) {
+		case 0:
+			version = LPASS_CODEC_VERSION_4_0;
+			break;
+		default:
+			break;
+		}
 	}
 
 	if (version == LPASS_CODEC_VERSION_UNKNOWN) {
@@ -1702,7 +1710,7 @@ static int va_macro_probe(struct platform_device *pdev)
 	int ret;
 	int rpm_ret;
 
-	va = devm_kzalloc(dev, sizeof(*va), GFP_KERNEL);
+	va = devm_kzalloc_obj(dev, *va);
 	if (!va)
 		return -ENOMEM;
 
@@ -1772,12 +1780,8 @@ static int va_macro_probe(struct platform_device *pdev)
 			goto err;
 	}
 
-	ret = devm_pm_clk_create(dev);
+	ret = lpass_macro_pm_clks_init(dev);
 	if (ret)
-		goto err;
-
-	ret = of_pm_clk_add_clks(dev);
-	if (ret < 0)
 		goto err;
 
 	pm_runtime_set_autosuspend_delay(dev, 100);
@@ -1867,6 +1871,13 @@ static void va_macro_remove(struct platform_device *pdev)
 	lpass_macro_pds_exit(va->pds);
 }
 
+static int va_macro_set_clocks(struct va_macro *va, bool enable)
+{
+	struct clk *clks[] = { va->macro, va->dcodec, va->mclk, va->npl };
+
+	return lpass_macro_pm_clks_set(va->dev, clks, ARRAY_SIZE(clks), enable);
+}
+
 static int va_macro_runtime_suspend(struct device *dev)
 {
 	struct va_macro *va = dev_get_drvdata(dev);
@@ -1874,7 +1885,7 @@ static int va_macro_runtime_suspend(struct device *dev)
 
 	regcache_cache_only(va->regmap, true);
 
-	ret = pm_clk_suspend(dev);
+	ret = va_macro_set_clocks(va, false);
 	if (ret) {
 		regcache_cache_only(va->regmap, false);
 		return ret;
@@ -1890,7 +1901,7 @@ static int va_macro_runtime_resume(struct device *dev)
 	struct va_macro *va = dev_get_drvdata(dev);
 	int ret, sret;
 
-	ret = pm_clk_resume(dev);
+	ret = va_macro_set_clocks(va, true);
 	if (ret) {
 		regcache_cache_only(va->regmap, true);
 		regcache_mark_dirty(va->regmap);
@@ -1903,7 +1914,7 @@ static int va_macro_runtime_resume(struct device *dev)
 	if (ret) {
 		regcache_cache_only(va->regmap, true);
 		regcache_mark_dirty(va->regmap);
-		sret = pm_clk_suspend(dev);
+		sret = va_macro_set_clocks(va, false);
 		if (sret)
 			dev_err(va->dev,
 				"failed to suspend clocks after regcache sync failure: %d\n",

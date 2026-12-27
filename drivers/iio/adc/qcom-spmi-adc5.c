@@ -86,7 +86,12 @@
 /* For PMIC7 */
 #define ADC_APP_SID				0x40
 #define ADC_APP_SID_MASK			GENMASK(3, 0)
-#define ADC7_CONV_TIMEOUT			msecs_to_jiffies(10)
+/*
+ * PMIC7 conversions go through the PMIC arbiter and can wait behind other
+ * requesters: 15 ms is typical and 500 ms the worst case (Qualcomm's
+ * downstream driver for this SoC waits 501 ms).
+ */
+#define ADC7_CONV_TIMEOUT			msecs_to_jiffies(501)
 
 enum adc5_cal_method {
 	ADC5_NO_CAL = 0,
@@ -357,7 +362,7 @@ static int adc7_do_conversion(struct adc5_chip *adc,
 			u16 *data_volt, u16 *data_cur)
 {
 	int ret;
-	u8 status;
+	u8 status = 0;
 
 	mutex_lock(&adc->lock);
 
@@ -367,8 +372,33 @@ static int adc7_do_conversion(struct adc5_chip *adc,
 		goto unlock;
 	}
 
-	/* No support for polling mode at present */
-	wait_for_completion_timeout(&adc->complete, ADC7_CONV_TIMEOUT);
+	/*
+	 * Without an end of conversion the result registers hold a stale or
+	 * reset value. For a thermistor, code 0 reads as the hottest table
+	 * entry and can trip a critical thermal zone, so a timeout fails.
+	 */
+	if (adc->poll_eoc) {
+		unsigned long timeout = jiffies + ADC7_CONV_TIMEOUT;
+
+		for (;;) {
+			ret = adc5_read(adc, ADC5_USR_STATUS1, &status, 1);
+			if (ret)
+				goto unlock;
+			if (status & ADC5_USR_STATUS1_EOC)
+				break;
+			if (time_after(jiffies, timeout)) {
+				ret = -ETIMEDOUT;
+				break;
+			}
+			usleep_range(ADC5_CONV_TIME_MIN_US, ADC5_CONV_TIME_MAX_US);
+		}
+	} else if (!wait_for_completion_timeout(&adc->complete, ADC7_CONV_TIMEOUT)) {
+		ret = -ETIMEDOUT;
+	}
+	if (ret) {
+		dev_err(adc->dev, "channel %#x conversion timed out\n", prop->channel);
+		goto unlock;
+	}
 
 	ret = adc5_read(adc, ADC5_USR_STATUS1, &status, 1);
 	if (ret)
@@ -376,6 +406,12 @@ static int adc7_do_conversion(struct adc5_chip *adc,
 
 	if (status & ADC5_USR_STATUS1_CONV_FAULT) {
 		dev_err(adc->dev, "Unexpected conversion fault\n");
+		ret = -EIO;
+		goto unlock;
+	}
+
+	if (!(status & ADC5_USR_STATUS1_EOC)) {
+		dev_err(adc->dev, "channel %#x EOC not set, status %#x\n", prop->channel, status);
 		ret = -EIO;
 		goto unlock;
 	}
@@ -542,6 +578,8 @@ static const struct adc5_channels adc5_chans_pmic[ADC5_MAX_CHANNEL] = {
 					SCALE_HW_CALIB_DEFAULT)
 	[ADC5_XO_THERM_100K_PU]	= ADC5_CHAN_TEMP("xo_therm", 0,
 					SCALE_HW_CALIB_XOTHERM)
+	[ADC5_BAT_THERM_100K_PU] = ADC5_CHAN_TEMP("bat_therm_100k_pu", 0,
+					SCALE_HW_CALIB_THERM_100K_PULLUP)
 	[ADC5_BAT_ID_100K_PU]	= ADC5_CHAN_TEMP("bat_id", 0,
 					SCALE_HW_CALIB_DEFAULT)
 	[ADC5_AMUX_THM1_100K_PU] = ADC5_CHAN_TEMP("amux_thm1_100k_pu", 0,
@@ -832,13 +870,13 @@ static int adc5_get_fw_data(struct adc5_chip *adc)
 	if (!adc->nchannels)
 		return dev_err_probe(adc->dev, -EINVAL, "no channels defined\n");
 
-	adc->iio_chans = devm_kcalloc(adc->dev, adc->nchannels,
-				       sizeof(*adc->iio_chans), GFP_KERNEL);
+	adc->iio_chans = devm_kzalloc_objs(adc->dev, *adc->iio_chans,
+					   adc->nchannels);
 	if (!adc->iio_chans)
 		return -ENOMEM;
 
-	adc->chan_props = devm_kcalloc(adc->dev, adc->nchannels,
-					sizeof(*adc->chan_props), GFP_KERNEL);
+	adc->chan_props = devm_kzalloc_objs(adc->dev, *adc->chan_props,
+					    adc->nchannels);
 	if (!adc->chan_props)
 		return -ENOMEM;
 

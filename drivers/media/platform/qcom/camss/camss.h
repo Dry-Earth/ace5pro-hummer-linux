@@ -11,6 +11,8 @@
 #define QC_MSM_CAMSS_H
 
 #include <linux/device.h>
+#include <linux/mutex.h>
+#include <linux/pm_qos.h>
 #include <linux/types.h>
 #include <media/v4l2-async.h>
 #include <media/v4l2-device.h>
@@ -97,6 +99,7 @@ enum camss_version {
 	CAMSS_8350,
 	CAMSS_845,
 	CAMSS_8550,
+	CAMSS_SM8475,
 	CAMSS_8650,
 	CAMSS_8750,
 	CAMSS_8775P,
@@ -115,6 +118,7 @@ struct camss_resources {
 	/* DMA address bits the VFE write masters can drive. */
 	u8 dma_bits;
 	const char *pd_name;
+	const char *pm_clks[CAMSS_RES_MAX];
 	const struct camss_subdev_resources *csiphy_res;
 	const struct camss_subdev_resources *tpg_res;
 	const struct camss_subdev_resources *csid_res;
@@ -147,6 +151,15 @@ struct camss {
 	struct ispif_device *ispif;
 	struct vfe_device *vfe;
 	void __iomem *csid_wrapper_base;
+	void __iomem *top_base;
+	void __iomem *cpas_top_base;
+	struct clk *core_ahb_clk;
+	struct clk *cpas_ahb_clk;
+	struct clk *cpas_fast_ahb_clk;
+	struct device *aon_cx_pd;
+	struct mutex aon_lock;
+	unsigned int stream_count;
+	bool aon_enabled;
 	atomic_t ref_count;
 	int genpd_num;
 	struct device *genpd;
@@ -156,6 +169,7 @@ struct camss {
 	struct icc_path *icc_path[ICC_SM8250_COUNT];
 	const struct camss_resources *res;
 	bool legacy_phy;
+	bool ife680_pix;
 };
 
 struct camss_camera_interface {
@@ -207,5 +221,7 @@ void camss_reg_update(struct camss *camss, int hw_id,
 		      int port_id, bool is_clear);
 void camss_addr_update(struct camss *camss, int hw_id,
 		       int port_id, bool is_clear);
+int camss_stream_acquire(struct camss *camss);
+void camss_stream_release(struct camss *camss);
 
 #endif /* QC_MSM_CAMSS_H */

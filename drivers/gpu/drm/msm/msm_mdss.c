@@ -6,6 +6,7 @@
 #include <linux/bitfield.h>
 #include <linux/clk.h>
 #include <linux/delay.h>
+#include <linux/gpio/consumer.h>
 #include <linux/interconnect.h>
 #include <linux/irq.h>
 #include <linux/irqchip.h>
@@ -79,6 +80,21 @@ static int msm_mdss_parse_data_bus_icc_path(struct device *dev,
 		msm_mdss->reg_bus_path = reg_bus_path;
 
 	return 0;
+}
+
+static const struct of_device_id mdss_dt_match[];
+
+int msm_count_mdss(void)
+{
+	struct device_node *np;
+	int count = 0;
+
+	for_each_matching_node(np, mdss_dt_match) {
+		if (of_device_is_available(np))
+			count++;
+	}
+
+	return count;
 }
 
 static void msm_mdss_irq(struct irq_desc *desc)
@@ -264,6 +280,38 @@ static void msm_mdss_power_domains_off(struct msm_mdss *msm_mdss, int num)
 		pm_runtime_put_sync(msm_mdss->pd_list->pd_devs[num]);
 }
 
+static void msm_mdss_quiesce_boot_panel(void)
+{
+	static bool quiesced;
+	struct device_node *panel_np;
+
+	if (quiesced)
+		return;
+
+	panel_np = of_find_compatible_node(NULL, NULL, "samsung,atna33xc20");
+	if (!panel_np) {
+		quiesced = true;
+		return;
+	}
+
+	{
+		struct gpio_desc *el_on3;
+
+		el_on3 = fwnode_gpiod_get_index(of_fwnode_handle(panel_np),
+						"enable", 0, GPIOD_ASIS,
+						"mdss-pre-reset");
+		if (!IS_ERR(el_on3)) {
+			gpiod_direction_output(el_on3, 0);
+			msleep(20);
+			gpiod_put(el_on3);
+			quiesced = true;
+		} else if (PTR_ERR(el_on3) != -EPROBE_DEFER) {
+			quiesced = true;
+		}
+	}
+	of_node_put(panel_np);
+}
+
 static int msm_mdss_enable(struct msm_mdss *msm_mdss)
 {
 	int ret, i;
@@ -380,7 +428,8 @@ static int mdp5_mdss_parse_clock(struct platform_device *pdev, struct clk_bulk_d
 	if (!pdev)
 		return -EINVAL;
 
-	bulk = devm_kcalloc(&pdev->dev, MDP5_MDSS_NUM_CLOCKS, sizeof(struct clk_bulk_data), GFP_KERNEL);
+	bulk = devm_kzalloc_objs(&pdev->dev, struct clk_bulk_data,
+				 MDP5_MDSS_NUM_CLOCKS);
 	if (!bulk)
 		return -ENOMEM;
 
@@ -408,19 +457,25 @@ static struct msm_mdss *msm_mdss_init(struct platform_device *pdev, bool is_mdp5
 	 * starts msm. The reset waits for msm to take the display over.
 	 * SM8750's reset here stopped the bootloader's video stream and its
 	 * PLLs before the DSI hosts could take it over.
+	 * SC7280 boards describing a boot display (only the Motorola Edge 2021
+	 * so far) reset here under the boot framebuffer that still owns the
+	 * scanout, so their reset also waits for msm.
 	 */
 	bool late_reset = of_device_is_compatible(pdev->dev.of_node, "qcom,kaanapali-mdss") ||
-			  of_device_is_compatible(pdev->dev.of_node, "qcom,sm8750-mdss");
+			  of_device_is_compatible(pdev->dev.of_node, "qcom,sm8750-mdss") ||
+			  (of_device_is_compatible(pdev->dev.of_node, "qcom,sc7280-mdss") &&
+			   of_property_present(pdev->dev.of_node, "memory-region"));
 	int ret;
 	int irq;
 
 	if (!late_reset) {
+		msm_mdss_quiesce_boot_panel();
 		ret = msm_mdss_reset(&pdev->dev);
 		if (ret)
 			return ERR_PTR(ret);
 	}
 
-	msm_mdss = devm_kzalloc(&pdev->dev, sizeof(*msm_mdss), GFP_KERNEL);
+	msm_mdss = devm_kzalloc_obj(&pdev->dev, *msm_mdss);
 	if (!msm_mdss)
 		return ERR_PTR(-ENOMEM);
 

@@ -257,7 +257,7 @@ static void gs101_pcie_set_iocc(struct gs101_pcie *pcie, bool enable)
 	if (!pcie->sysreg)
 		return;
 
-	dw_pcie_writel_dbi(&pcie->pci, COHERENCY_CONTROL_3_OFF,
+	dw_pcie_writel_dbi(&pcie->pci, COHERENCY_CTRL3,
 			   enable ? 0x10101010 : 0);
 	regmap_update_bits(pcie->sysreg, pcie->sysreg_offset,
 			   GS201_SYSREG_SHARABLE_MASK,
@@ -273,9 +273,9 @@ static void gs201_pcie_setup_dbi(struct gs101_pcie *pcie)
 	dw_pcie_dbi_ro_wr_en(pci);
 	dw_pcie_writew_dbi(pci, PCI_VENDOR_ID, PCI_VENDOR_ID_SAMSUNG);
 	dw_pcie_writew_dbi(pci, PCI_DEVICE_ID, GS201_PCIE_DEVICE_ID);
-	dw_pcie_writel_dbi(pci, GEN3_RELATED_OFF,
-			   GEN3_RELATED_OFF_GEN3_EQ_DISABLE |
-			   GEN3_RELATED_OFF_RXEQ_RGRDLESS_RXTS);
+	dw_pcie_writel_dbi(pci, GEN3_CTRL,
+			   GEN3_CTRL_GEN3_EQ_DISABLE |
+			   GEN3_CTRL_RXEQ_RGRDLESS_RXTS);
 	dw_pcie_writel_dbi(pci, GS201_DBI_AUX_CLK_FREQ,
 			   GS201_DBI_AUX_CLK_FREQ_26MHZ);
 	if (cap) {
@@ -296,6 +296,8 @@ static void gs201_pcie_setup_dbi(struct gs101_pcie *pcie)
 static int gs101_pcie_link_on(struct gs101_pcie *pcie, bool soft_reset,
 			      unsigned int perst_us);
 static void gs101_pcie_link_off(struct gs101_pcie *pcie);
+
+static void gs101_pcie_no_rp_bars(struct dw_pcie *pci);
 
 static int gs101_pcie_start_link(struct dw_pcie *pci)
 {
@@ -332,6 +334,11 @@ static int gs101_pcie_start_link(struct dw_pcie *pci)
 		ret = dw_pcie_setup_rc(&pci->pp);
 		if (ret)
 			return ret;
+		/* A retry resets DBI2. Keep the modem's fixed BAR window
+		 * free even when its endpoint is still powered down.
+		 */
+		if (device_property_present(pci->dev, "memory-region"))
+			gs101_pcie_no_rp_bars(pci);
 	}
 
 	return 0;
@@ -522,10 +529,10 @@ static void gs101_pcie_gen3_eq_off(struct dw_pcie *pci)
 {
 	u32 val;
 
-	val = dw_pcie_readl_dbi(pci, GEN3_RELATED_OFF);
-	val |= GEN3_RELATED_OFF_GEN3_EQ_DISABLE |
-	       GEN3_RELATED_OFF_RXEQ_RGRDLESS_RXTS;
-	dw_pcie_writel_dbi(pci, GEN3_RELATED_OFF, val);
+	val = dw_pcie_readl_dbi(pci, GEN3_CTRL);
+	val |= GEN3_CTRL_GEN3_EQ_DISABLE |
+	       GEN3_CTRL_RXEQ_RGRDLESS_RXTS;
+	dw_pcie_writel_dbi(pci, GEN3_CTRL, val);
 }
 
 /*
@@ -931,7 +938,7 @@ static const struct gs101_pcie_soc gs101_pcie_soc = {
 };
 
 static const struct gs101_pcie_soc gs201_pcie_soc = {
-	.use_intx = true,
+	.use_intx = false,
 	.iocc = true,
 	.setup_ia = true,
 	.gs201_quirks = true,

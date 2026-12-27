@@ -779,7 +779,9 @@ static int csid_set_stream(struct v4l2_subdev *sd, int enable)
 			return -ENOLINK;
 	}
 
-	if (csid->phy.need_vc_update) {
+	/* SM8475 keeps CSID powered across sessions; always configure on start/stop. */
+	if (csid->camss->res->version == CAMSS_SM8475 ||
+	    csid->phy.need_vc_update) {
 		csid->res->hw_ops->configure_stream(csid, enable);
 		csid->phy.need_vc_update = false;
 	}
@@ -991,6 +993,7 @@ static int csid_get_format(struct v4l2_subdev *sd,
  * Return -EINVAL or zero on success
  */
 static int csid_set_format(struct v4l2_subdev *sd,
+			   const struct v4l2_subdev_client_info *ci,
 			   struct v4l2_subdev_state *sd_state,
 			   struct v4l2_subdev_format *fmt)
 {
@@ -1040,7 +1043,7 @@ static int csid_init_formats(struct v4l2_subdev *sd, struct v4l2_subdev_fh *fh)
 		}
 	};
 
-	return csid_set_format(sd, fh ? fh->state : NULL, &format);
+	return csid_set_format(sd, NULL, fh ? fh->state : NULL, &format);
 }
 
 /*
@@ -1158,8 +1161,7 @@ int msm_csid_subdev_init(struct camss *camss, struct csid_device *csid,
 	while (res->clock[csid->nclocks])
 		csid->nclocks++;
 
-	csid->clock = devm_kcalloc(dev, csid->nclocks, sizeof(*csid->clock),
-				    GFP_KERNEL);
+	csid->clock = devm_kzalloc_objs(dev, *csid->clock, csid->nclocks);
 	if (!csid->clock)
 		return -ENOMEM;
 
@@ -1181,10 +1183,8 @@ int msm_csid_subdev_init(struct camss *camss, struct csid_device *csid,
 			continue;
 		}
 
-		clock->freq = devm_kcalloc(dev,
-					   clock->nfreqs,
-					   sizeof(*clock->freq),
-					   GFP_KERNEL);
+		clock->freq = devm_kzalloc_objs(dev, *clock->freq,
+						clock->nfreqs);
 		if (!clock->freq)
 			return -ENOMEM;
 

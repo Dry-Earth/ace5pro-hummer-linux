@@ -231,6 +231,15 @@ static inline int ufs_qcom_ice_resume(struct ufs_qcom_host *host)
 	return 0;
 }
 
+static inline int ufs_qcom_ice_scale_clk(struct ufs_qcom_host *host,
+					 unsigned long freq)
+{
+	if (host->hba->caps & UFSHCD_CAP_CRYPTO)
+		return qcom_ice_scale_clk(host->ice, freq);
+
+	return 0;
+}
+
 static inline int ufs_qcom_ice_suspend(struct ufs_qcom_host *host)
 {
 	if (host->hba->caps & UFSHCD_CAP_CRYPTO)
@@ -328,6 +337,12 @@ static int ufs_qcom_ice_init(struct ufs_qcom_host *host)
 }
 
 static inline int ufs_qcom_ice_resume(struct ufs_qcom_host *host)
+{
+	return 0;
+}
+
+static inline int ufs_qcom_ice_scale_clk(struct ufs_qcom_host *host,
+					 unsigned long freq)
 {
 	return 0;
 }
@@ -1609,7 +1624,7 @@ static int ufs_qcom_init(struct ufs_hba *hba)
 	struct ufs_clk_info *clki;
 	const struct ufs_qcom_drvdata *drvdata = of_device_get_match_data(hba->dev);
 
-	host = devm_kzalloc(dev, sizeof(*host), GFP_KERNEL);
+	host = devm_kzalloc_obj(dev, *host);
 	if (!host)
 		return -ENOMEM;
 
@@ -1716,7 +1731,7 @@ static int ufs_qcom_fw_managed_init(struct ufs_hba *hba)
 	struct ufs_qcom_host *host;
 	int err;
 
-	host = devm_kzalloc(dev, sizeof(*host), GFP_KERNEL);
+	host = devm_kzalloc_obj(dev, *host);
 	if (!host)
 		return -ENOMEM;
 
@@ -1962,6 +1977,17 @@ static int ufs_qcom_clk_scale_notify(struct ufs_hba *hba, bool scale_up,
 {
 	struct ufs_qcom_host *host = ufshcd_get_variant(hba);
 	int err;
+
+	/*
+	 * ICE is on the data path: it speeds up before the controller does and
+	 * slows down after it. A reset scales the clocks with the controller
+	 * off, and ICE has to follow then too.
+	 */
+	if (scale_up == (status == PRE_CHANGE)) {
+		err = ufs_qcom_ice_scale_clk(host, target_freq);
+		if (err)
+			dev_warn(hba->dev, "ICE stays at its clock rate: %d\n", err);
+	}
 
 	/* check the host controller state before sending hibern8 cmd */
 	if (!ufshcd_is_hba_active(hba))
@@ -2446,6 +2472,7 @@ static irqreturn_t ufs_qcom_mcq_esi_handler(int irq, void *data)
 static int ufs_qcom_config_esi(struct ufs_hba *hba)
 {
 	struct ufs_qcom_host *host = ufshcd_get_variant(hba);
+	struct ufs_qcom_irq *qi;
 	int nr_irqs, ret;
 
 	if (host->esi_enabled) {
@@ -2466,8 +2493,7 @@ static int ufs_qcom_config_esi(struct ufs_hba *hba)
 		return ret; /* Continue without ESI */
 	}
 
-	struct ufs_qcom_irq *qi = devm_kcalloc(hba->dev, nr_irqs, sizeof(*qi), GFP_KERNEL);
-
+	qi = devm_kzalloc_objs(hba->dev, *qi, nr_irqs);
 	if (!qi) {
 		platform_device_msi_free_irqs_all(hba->dev);
 		return -ENOMEM;
@@ -3020,6 +3046,11 @@ static const struct ufs_hba_variant_ops ufs_hba_qcom_sa8255p_vops = {
 	.resume                 = ufs_qcom_fw_managed_resume,
 	.dbg_register_dump      = ufs_qcom_dump_dbg_regs,
 	.device_reset           = ufs_qcom_fw_managed_device_reset,
+	.mcq_config_resource	= ufs_qcom_mcq_config_resource,
+	.get_hba_mac		= ufs_qcom_get_hba_mac,
+	.op_runtime_config	= ufs_qcom_op_runtime_config,
+	.get_outstanding_cqs	= ufs_qcom_get_outstanding_cqs,
+	.config_esi		= ufs_qcom_config_esi,
 };
 
 /**

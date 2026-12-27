@@ -8,6 +8,10 @@
  * voltage curve from its monitored-battery, or without one a linear window.
  * The battery current comes from the PM7250B's QGauge, which samples it
  * continuously whether or not its coulomb counting runs.
+ * The temperature comes from the battery thermistor channel when the
+ * device tree gives one.
+ * The charge is that state of charge of the design capacity: nothing
+ * learns the cell's real capacity, so the full charge is the design one.
  * Status is inherited from the PM7250B charger when it is present.
  */
 
@@ -29,6 +33,8 @@
 
 struct barbet_battery {
 	struct iio_channel *vbat;
+	/* The battery thermistor, or NULL */
+	struct iio_channel *temp;
 	struct power_supply_battery_info *info;
 	struct regmap *qg;
 	u32 qg_base;
@@ -134,6 +140,7 @@ static int barbet_battery_get_property(struct power_supply *psy,
 				       union power_supply_propval *val)
 {
 	struct barbet_battery *b = power_supply_get_drvdata(psy);
+	struct power_supply_battery_info *info = READ_ONCE(b->info);
 	struct power_supply *chg;
 	int uv, ret;
 
@@ -154,11 +161,34 @@ static int barbet_battery_get_property(struct power_supply *psy,
 		if (!b->qg)
 			return -ENODATA;
 		return barbet_battery_current(b, &val->intval);
+	case POWER_SUPPLY_PROP_TEMP:
+		if (!b->temp)
+			return -ENODATA;
+		/* millidegrees Celsius from the ADC, tenths here */
+		ret = iio_read_channel_processed(b->temp, &val->intval);
+		if (ret)
+			return ret;
+		val->intval /= 100;
+		return 0;
 	case POWER_SUPPLY_PROP_CAPACITY:
 		ret = barbet_battery_voltage(b, &uv);
 		if (ret)
 			return ret;
 		val->intval = barbet_battery_capacity(b, uv);
+		return 0;
+	case POWER_SUPPLY_PROP_CHARGE_FULL:
+		if (!info || info->charge_full_design_uah <= 0)
+			return -ENODATA;
+		val->intval = info->charge_full_design_uah;
+		return 0;
+	case POWER_SUPPLY_PROP_CHARGE_NOW:
+		if (!info || info->charge_full_design_uah <= 0)
+			return -ENODATA;
+		ret = barbet_battery_voltage(b, &uv);
+		if (ret)
+			return ret;
+		val->intval = info->charge_full_design_uah / 100 *
+			      barbet_battery_capacity(b, uv);
 		return 0;
 	case POWER_SUPPLY_PROP_STATUS:
 		chg = power_supply_get_by_name("pm7250b-usb");
@@ -181,6 +211,9 @@ static enum power_supply_property barbet_battery_props[] = {
 	POWER_SUPPLY_PROP_VOLTAGE_NOW,
 	POWER_SUPPLY_PROP_CURRENT_NOW,
 	POWER_SUPPLY_PROP_CAPACITY,
+	POWER_SUPPLY_PROP_CHARGE_NOW,
+	POWER_SUPPLY_PROP_CHARGE_FULL,
+	POWER_SUPPLY_PROP_TEMP,
 };
 
 static const struct power_supply_desc barbet_battery_desc = {
@@ -209,6 +242,14 @@ static int barbet_battery_probe(struct platform_device *pdev)
 	if (IS_ERR(b->vbat))
 		return dev_err_probe(&pdev->dev, PTR_ERR(b->vbat),
 				     "cannot get vbat_sns channel\n");
+
+	b->temp = devm_iio_channel_get(&pdev->dev, "temp");
+	if (IS_ERR(b->temp)) {
+		if (PTR_ERR(b->temp) != -ENODEV)
+			return dev_err_probe(&pdev->dev, PTR_ERR(b->temp),
+					     "cannot get the thermistor channel\n");
+		b->temp = NULL;
+	}
 
 	ret = barbet_battery_get_qgauge(&pdev->dev, b);
 	if (ret)

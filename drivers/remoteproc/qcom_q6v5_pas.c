@@ -31,7 +31,8 @@
 #include <linux/soc/qcom/qmi_tmd.h>
 #include <linux/soc/qcom/smem.h>
 #include <linux/soc/qcom/smem_state.h>
-#include <dt-bindings/thermal/qcom,qmi-tmd.h>
+#include <dt-bindings/power/qcom,rpmhpd.h>
+#include <dt-bindings/thermal/qcom,pas.h>
 
 #include "qcom_common.h"
 #include "qcom_pil_info.h"
@@ -65,6 +66,8 @@ struct qcom_pas_data {
 	bool decrypt_shutdown;
 
 	char **proxy_pd_names;
+	const unsigned int *proxy_pd_performance_states;
+	unsigned int num_proxy_pd_performance_states;
 
 	const char *load_state;
 	const char *ssr_name;
@@ -97,6 +100,7 @@ struct qcom_pas {
 	struct regulator *px_supply;
 
 	struct device *proxy_pds[3];
+	const unsigned int *proxy_pd_performance_states;
 
 	int proxy_pd_count;
 
@@ -116,6 +120,7 @@ struct qcom_pas {
 
 	phys_addr_t mem_phys;
 	phys_addr_t dtb_mem_phys;
+	phys_addr_t extra_mem_phys;
 	phys_addr_t mem_reloc;
 	phys_addr_t dtb_mem_reloc;
 	phys_addr_t region_assign_phys[MAX_ASSIGN_COUNT];
@@ -126,6 +131,8 @@ struct qcom_pas {
 
 	size_t mem_size;
 	size_t dtb_mem_size;
+	size_t extra_mem_size;
+	bool extra_mem_mapped;
 	size_t region_assign_size[MAX_ASSIGN_COUNT];
 
 	int region_assign_idx;
@@ -189,7 +196,12 @@ static int qcom_pas_pds_enable(struct qcom_pas *pas, struct device **pds,
 	int i;
 
 	for (i = 0; i < pd_count; i++) {
-		dev_pm_genpd_set_performance_state(pds[i], INT_MAX);
+		unsigned int state = INT_MAX;
+
+		if (pas->proxy_pd_performance_states)
+			state = pas->proxy_pd_performance_states[i];
+
+		dev_pm_genpd_set_performance_state(pds[i], state);
 		ret = pm_runtime_get_sync(pds[i]);
 		if (ret < 0) {
 			pm_runtime_put_noidle(pds[i]);
@@ -356,18 +368,27 @@ static int qcom_pas_start(struct rproc *rproc)
 	if (ret)
 		goto release_pas_metadata;
 
+	if (pas->extra_mem_size) {
+		ret = qcom_pas_map_carveout(rproc, pas->extra_mem_phys,
+					    pas->extra_mem_size);
+		if (!ret)
+			pas->extra_mem_mapped = true;
+		else if (ret != -EEXIST)
+			goto unmap_carveout;
+	}
+
 	ret = qcom_pas_prepare_and_auth_reset(pas->pas_ctx);
 	if (ret) {
 		dev_err(pas->dev,
 			"failed to authenticate image and release reset\n");
-		goto unmap_carveout;
+		goto unmap_extra_carveout;
 	}
 
 	ret = qcom_q6v5_wait_for_start(&pas->q6v5, msecs_to_jiffies(15000));
 	if (ret == -ETIMEDOUT) {
 		dev_err(pas->dev, "start timed out\n");
 		qcom_pas_shutdown(pas->pas_id);
-		goto unmap_carveout;
+		goto unmap_extra_carveout;
 	}
 
 	qcom_pas_metadata_release(pas->pas_ctx);
@@ -379,7 +400,19 @@ static int qcom_pas_start(struct rproc *rproc)
 
 	return 0;
 
+unmap_extra_carveout:
+	if (pas->extra_mem_mapped) {
+		qcom_pas_unmap_carveout(rproc, pas->extra_mem_phys,
+					pas->extra_mem_size);
+		pas->extra_mem_mapped = false;
+	}
 unmap_carveout:
+	if (pas->extra_mem_mapped) {
+		qcom_pas_unmap_carveout(rproc, pas->extra_mem_phys,
+					pas->extra_mem_size);
+		pas->extra_mem_mapped = false;
+	}
+
 	qcom_pas_unmap_carveout(rproc, pas->mem_phys, pas->mem_size);
 release_pas_metadata:
 	qcom_pas_metadata_release(pas->pas_ctx);
@@ -450,6 +483,12 @@ static int qcom_pas_stop(struct rproc *rproc)
 			ret = dtb_ret;
 
 		qcom_pas_unmap_carveout(rproc, pas->dtb_mem_phys, pas->dtb_mem_size);
+	}
+
+	if (pas->extra_mem_mapped) {
+		qcom_pas_unmap_carveout(rproc, pas->extra_mem_phys,
+					pas->extra_mem_size);
+		pas->extra_mem_mapped = false;
 	}
 
 	qcom_pas_unmap_carveout(rproc, pas->mem_phys, pas->mem_size);
@@ -791,6 +830,11 @@ static int qcom_pas_alloc_memory_region(struct qcom_pas *pas)
 	if (IS_ERR(pas->dtb_pas_ctx))
 		return PTR_ERR(pas->dtb_pas_ctx);
 
+	if (!pas->region_assign_idx &&
+	    !of_reserved_mem_region_to_resource(pas->dev->of_node, 2, &res)) {
+		pas->extra_mem_phys = res.start;
+		pas->extra_mem_size = resource_size(&res);
+	}
 	return 0;
 }
 
@@ -880,15 +924,14 @@ static int qcom_pas_setup_tmd(struct qcom_pas *pas, const struct qcom_pas_data *
 	if (!desc->tmd_name || desc->num_tmd == 0)
 		return 0;
 
-	tmd_names = devm_kcalloc(pas->dev, desc->num_tmd,
-				 sizeof(*tmd_names), GFP_KERNEL);
+	tmd_names = devm_kzalloc_objs(pas->dev, *tmd_names, desc->num_tmd);
 	if (!tmd_names)
 		return -ENOMEM;
 
 	for (i = 0; i < desc->num_tmd; i++) {
 		tmd = &desc->tmd_name[i];
 
-		if (tmd->id < 0 || tmd->id >= desc->num_tmd) {
+		if (tmd->id >= desc->num_tmd) {
 			dev_err(pas->dev, "Invalid TMD id %d for '%s'\n",
 				tmd->id, tmd->name);
 			return -EINVAL;
@@ -980,6 +1023,7 @@ static int qcom_pas_probe(struct platform_device *pdev)
 	pas->info_name = desc->sysmon_name;
 	pas->smem_host_id = desc->smem_host_id;
 	pas->decrypt_shutdown = desc->decrypt_shutdown;
+	pas->proxy_pd_performance_states = desc->proxy_pd_performance_states;
 	pas->region_assign_idx = desc->region_assign_idx;
 	pas->region_assign_count = min_t(int, MAX_ASSIGN_COUNT, desc->region_assign_count);
 	pas->region_assign_vmid = desc->region_assign_vmid;
@@ -1014,6 +1058,15 @@ static int qcom_pas_probe(struct platform_device *pdev)
 	if (ret < 0)
 		goto unassign_mem;
 	pas->proxy_pd_count = ret;
+
+	if (desc->proxy_pd_performance_states &&
+	    desc->num_proxy_pd_performance_states != pas->proxy_pd_count) {
+		dev_err(&pdev->dev,
+			"proxy_pd_performance_states count %u != pd count %d\n",
+			desc->num_proxy_pd_performance_states, pas->proxy_pd_count);
+		ret = -EINVAL;
+		goto detach_proxy_pds;
+	}
 
 	ret = qcom_q6v5_init(&pas->q6v5, pdev, rproc, desc->crash_reason_smem,
 			     desc->load_state, qcom_pas_handover);
@@ -1086,10 +1139,10 @@ static void qcom_pas_remove(struct platform_device *pdev)
 	if (pas->bam_dmux)
 		of_platform_device_destroy(&pas->bam_dmux->dev, NULL);
 
+	rproc_del(pas->rproc);
+
 	if (pas->tmd_inst)
 		qmi_tmd_exit(pas->tmd_inst);
-
-	rproc_del(pas->rproc);
 
 	qcom_q6v5_deinit(&pas->q6v5);
 	qcom_pas_unassign_memory_region(pas);
@@ -1111,6 +1164,15 @@ static const struct tmd_name sm8650_cdsp_tmd_name[] = {
 	{ .name = "cdsp_sw_hvx", .id = QCOM_TMD_CDSP_SW_HVX },
 	{ .name = "cdsp_sw_hmx", .id = QCOM_TMD_CDSP_SW_HMX },
 	{ .name = "cdsp_hw", .id = QCOM_TMD_CDSP_HW },
+};
+
+static const struct tmd_name glymur_cdsp_tmd_name[] = {
+	{ .name = "cdsp_sw", .id = QCOM_TMD_CDSP_SW },
+	{ .name = "cdsp_hw", .id = QCOM_TMD_CDSP_HW },
+	{ .name = "cdsp_sw_hvx", .id = QCOM_TMD_CDSP_SW_HVX },
+	{ .name = "cdsp_sw_hmx", .id = QCOM_TMD_CDSP_SW_HMX },
+	{ .name = "cdsp_hw_hvx", .id = QCOM_TMD_CDSP_HW_HVX },
+	{ .name = "cdsp_hw_hmx", .id = QCOM_TMD_CDSP_HW_HMX },
 };
 
 static const struct tmd_name modem_tmd_name[] = {
@@ -1849,6 +1911,9 @@ static const struct qcom_pas_data shikra_cdsp_resource = {
 	.sysmon_name = "cdsp",
 	.ssctl_id = 0x17,
 	.smem_host_id = 5,
+	.tmd_instance_id = 0x43,
+	.tmd_name = cdsp_tmd_name,
+	.num_tmd = ARRAY_SIZE(cdsp_tmd_name),
 };
 
 static const struct qcom_pas_data shikra_lpaicp_resource = {
@@ -1877,6 +1942,9 @@ static const struct qcom_pas_data shikra_mpss_resource = {
 	.ssr_name = "mpss",
 	.sysmon_name = "modem",
 	.ssctl_id = 0x12,
+	.tmd_instance_id = 0x0,
+	.tmd_name = modem_tmd_name,
+	.num_tmd = ARRAY_SIZE(modem_tmd_name),
 };
 
 static const struct qcom_pas_data sm8650_cdsp_resource = {
@@ -1986,6 +2054,30 @@ static const struct qcom_pas_data kaanapali_soccp_resource = {
 	.early_boot = true,
 };
 
+static const struct qcom_pas_data glymur_cdsp_resource = {
+	.crash_reason_smem = 601,
+	.firmware_name = "cdsp.mdt",
+	.dtb_firmware_name = "cdsp_dtb.mdt",
+	.pas_id = 18,
+	.dtb_pas_id = 0x25,
+	.minidump_id = 7,
+	.auto_boot = true,
+	.proxy_pd_names = (char*[]){
+		"cx",
+		"mxc",
+		"nsp",
+		NULL
+	},
+	.load_state = "cdsp",
+	.ssr_name = "cdsp",
+	.sysmon_name = "cdsp",
+	.ssctl_id = 0x17,
+	.smem_host_id = 5,
+	.tmd_instance_id = 0x43,
+	.tmd_name = glymur_cdsp_tmd_name,
+	.num_tmd = ARRAY_SIZE(glymur_cdsp_tmd_name),
+};
+
 static const struct qcom_pas_data glymur_soccp_resource = {
 	.crash_reason_smem = 656,
 	.firmware_name = "soccp.mbn",
@@ -2002,6 +2094,33 @@ static const struct qcom_pas_data glymur_soccp_resource = {
 	.auto_boot = true,
 	.early_boot = true,
 	.needs_tzmem = true,
+};
+
+static const struct qcom_pas_data hawi_cdsp_resource = {
+	.crash_reason_smem = 601,
+	.firmware_name = "cdsp.mdt",
+	.dtb_firmware_name = "cdsp_dtb.mdt",
+	.pas_id = 18,
+	.dtb_pas_id = 0x25,
+	.minidump_id = 7,
+	.auto_boot = true,
+	.proxy_pd_names = (char*[]){
+		"cx",
+		"mxc",
+		"nsp",
+		NULL
+	},
+	.proxy_pd_performance_states = (const unsigned int[]){
+		RPMH_REGULATOR_LEVEL_TURBO,
+		RPMH_REGULATOR_LEVEL_TURBO,
+		RPMH_REGULATOR_LEVEL_NOM,
+	},
+	.num_proxy_pd_performance_states = 3,
+	.load_state = "cdsp",
+	.ssr_name = "cdsp",
+	.sysmon_name = "cdsp",
+	.ssctl_id = 0x17,
+	.smem_host_id = 5,
 };
 
 static const struct qcom_pas_data eliza_cdsp_resource = {
@@ -2032,7 +2151,9 @@ static const struct qcom_pas_data eliza_cdsp_resource = {
 static const struct of_device_id qcom_pas_of_match[] = {
 	{ .compatible = "qcom,eliza-adsp-pas", .data = &sm8550_adsp_resource },
 	{ .compatible = "qcom,eliza-cdsp-pas", .data = &eliza_cdsp_resource },
+	{ .compatible = "qcom,glymur-cdsp-pas", .data = &glymur_cdsp_resource },
 	{ .compatible = "qcom,glymur-soccp-pas", .data = &glymur_soccp_resource },
+	{ .compatible = "qcom,hawi-cdsp-pas", .data = &hawi_cdsp_resource },
 	{ .compatible = "qcom,kaanapali-soccp-pas", .data = &kaanapali_soccp_resource },
 	{ .compatible = "qcom,milos-adsp-pas", .data = &sm8550_adsp_resource },
 	{ .compatible = "qcom,milos-cdsp-pas", .data = &milos_cdsp_resource },

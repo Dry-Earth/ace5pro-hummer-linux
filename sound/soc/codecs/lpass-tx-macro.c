@@ -34,6 +34,7 @@
 #define CDC_TX_TOP_CSR_TOP_CFG0		(0x0080)
 #define CDC_TX_TOP_CSR_ANC_CFG		(0x0084)
 #define CDC_TX_TOP_CSR_SWR_CTRL		(0x0088)
+#define CDC_TX_SWR_CTRL_AMIC_EN		BIT(0)
 #define CDC_TX_TOP_CSR_FREQ_MCLK	(0x0090)
 #define CDC_TX_TOP_CSR_DEBUG_BUS	(0x0094)
 #define CDC_TX_TOP_CSR_DEBUG_EN		(0x0098)
@@ -44,6 +45,8 @@
 #define CDC_TX_TOP_CSR_SWR_DMIC0_CTL	(0x00C0)
 /* Default divider for AMIC and DMIC clock: DIV2 */
 #define CDC_TX_SWR_MIC_CLK_DEFAULT	0
+#define CDC_TX_SWR_AMIC_CLK_SEL_MASK	GENMASK(3, 1)
+#define CDC_TX_SWR_AMIC_CLK_SEL_V2_0	0x6
 #define CDC_TX_SWR_DMIC_CLK_SEL_MASK	GENMASK(3, 1)
 #define CDC_TX_TOP_CSR_SWR_DMIC1_CTL	(0x00C4)
 #define CDC_TX_TOP_CSR_SWR_DMIC2_CTL	(0x00C8)
@@ -289,6 +292,8 @@ struct tx_macro {
 	unsigned int swr_wake_reg;
 	unsigned int swr_wake_mask;
 	bool dec_active[NUM_DECIMATORS];
+	/* Decimators using the codec 2.0 AMIC enable: it is shared. */
+	unsigned long amic_users;
 	struct mutex mute_lock; /* Compose user, stream and startup gates with routes. */
 	unsigned long capture_mute;
 	unsigned long stream_mute;
@@ -629,7 +634,7 @@ static const struct regmap_config tx_regmap_config = {
 	.reg_bits = 16,
 	.val_bits = 32,
 	.reg_stride = 4,
-	.cache_type = REGCACHE_FLAT,
+	.cache_type = REGCACHE_MAPLE,
 	.max_register = TX_MAX_OFFSET,
 	.reg_defaults = tx_defaults,
 	.num_reg_defaults = ARRAY_SIZE(tx_defaults),
@@ -1049,6 +1054,28 @@ static int tx_macro_enable_dec(struct snd_soc_dapm_widget *w,
 				snd_soc_component_write_field(component, dmic_clk_reg,
 							CDC_TX_SWR_DMIC_CLK_SEL_MASK,
 							CDC_TX_SWR_MIC_CLK_DEFAULT);
+			} else if (lpass_macro_get_codec_version() ==
+				   LPASS_CODEC_VERSION_2_0) {
+				/*
+				 * LPASS codec 2.0 (SM7325) passes the analog
+				 * SoundWire mics to the decimators only with
+				 * this enable and AMIC clock select set; the
+				 * samples are zero otherwise. Downstream
+				 * bolero tx-macro does the same.
+				 */
+				set_bit(decimator, &tx->amic_users);
+				snd_soc_component_update_bits(component,
+							CDC_TX_TOP_CSR_SWR_CTRL,
+							CDC_TX_SWR_CTRL_AMIC_EN,
+							CDC_TX_SWR_CTRL_AMIC_EN);
+				snd_soc_component_write_field(component,
+							CDC_TX_TOP_CSR_SWR_AMIC0_CTL,
+							CDC_TX_SWR_AMIC_CLK_SEL_MASK,
+							CDC_TX_SWR_AMIC_CLK_SEL_V2_0);
+				snd_soc_component_write_field(component,
+							CDC_TX_TOP_CSR_SWR_AMIC1_CTL,
+							CDC_TX_SWR_AMIC_CLK_SEL_MASK,
+							CDC_TX_SWR_AMIC_CLK_SEL_V2_0);
 			}
 		}
 		snd_soc_component_write_field(component, dec_cfg_reg,
@@ -1170,6 +1197,11 @@ static int tx_macro_enable_dec(struct snd_soc_dapm_widget *w,
 					      0x1);
 			}
 		}
+		/* The last analog mic user turns the shared enable off. */
+		if (test_and_clear_bit(decimator, &tx->amic_users) && !tx->amic_users)
+			snd_soc_component_update_bits(component,
+						      CDC_TX_TOP_CSR_SWR_CTRL,
+						      CDC_TX_SWR_CTRL_AMIC_EN, 0);
 		break;
 	case SND_SOC_DAPM_POST_PMD:
 		snd_soc_component_write_field(component, tx_vol_ctl_reg,
@@ -2258,11 +2290,6 @@ static int tx_macro_component_probe(struct snd_soc_component *comp)
 
 	snd_soc_component_update_bits(comp, CDC_TX0_TX_PATH_SEC7, 0x3F,
 				      0x0A);
-	/* Enable swr mic0 and mic1 clock */
-	snd_soc_component_write(comp, CDC_TX_TOP_CSR_SWR_AMIC0_CTL,
-				CDC_TX_SWR_MIC_CLK_DEFAULT);
-	snd_soc_component_write(comp, CDC_TX_TOP_CSR_SWR_AMIC1_CTL,
-				CDC_TX_SWR_MIC_CLK_DEFAULT);
 
 	return 0;
 }
@@ -2355,8 +2382,8 @@ static int tx_macro_register_mclk_output(struct tx_macro *tx)
 	struct device *dev = tx->dev;
 	const char *parent_clk_name = NULL;
 	const char *clk_name = "lpass-tx-mclk";
+	struct clk_init_data init = {};
 	struct clk_hw *hw;
-	struct clk_init_data init;
 	int ret;
 
 	if (tx->npl)
@@ -2398,7 +2425,7 @@ static int tx_macro_probe(struct platform_device *pdev)
 	unsigned int args[2];
 	int ret, reg;
 
-	tx = devm_kzalloc(dev, sizeof(*tx), GFP_KERNEL);
+	tx = devm_kzalloc_obj(dev, *tx);
 	if (!tx)
 		return -ENOMEM;
 
@@ -2490,12 +2517,8 @@ static int tx_macro_probe(struct platform_device *pdev)
 	if (ret)
 		goto err;
 
-	ret = devm_pm_clk_create(dev);
+	ret = lpass_macro_pm_clks_init(dev);
 	if (ret)
-		goto err;
-
-	ret = of_pm_clk_add_clks(dev);
-	if (ret < 0)
 		goto err;
 
 	pm_runtime_set_autosuspend_delay(dev, 100);
@@ -2554,6 +2577,13 @@ static void tx_macro_remove(struct platform_device *pdev)
 	lpass_macro_pds_exit(tx->pds);
 }
 
+static int tx_macro_set_clocks(struct tx_macro *tx, bool enable)
+{
+	struct clk *clks[] = { tx->macro, tx->dcodec, tx->mclk, tx->npl, tx->fsgen };
+
+	return lpass_macro_pm_clks_set(tx->dev, clks, ARRAY_SIZE(clks), enable);
+}
+
 static int tx_macro_runtime_suspend(struct device *dev)
 {
 	struct tx_macro *tx = dev_get_drvdata(dev);
@@ -2561,7 +2591,7 @@ static int tx_macro_runtime_suspend(struct device *dev)
 
 	regcache_cache_only(tx->regmap, true);
 
-	ret = pm_clk_suspend(dev);
+	ret = tx_macro_set_clocks(tx, false);
 	if (ret) {
 		regcache_cache_only(tx->regmap, false);
 		return ret;
@@ -2577,7 +2607,7 @@ static int tx_macro_runtime_resume(struct device *dev)
 	struct tx_macro *tx = dev_get_drvdata(dev);
 	int ret;
 
-	ret = pm_clk_resume(dev);
+	ret = tx_macro_set_clocks(tx, true);
 	if (ret) {
 		regcache_cache_only(tx->regmap, true);
 		regcache_mark_dirty(tx->regmap);
@@ -2589,9 +2619,15 @@ static int tx_macro_runtime_resume(struct device *dev)
 	if (ret) {
 		regcache_cache_only(tx->regmap, true);
 		regcache_mark_dirty(tx->regmap);
-		pm_clk_suspend(dev);
+		tx_macro_set_clocks(tx, false);
 		return ret;
 	}
+
+	/* Enable swr mic0 and mic1 clock, regcache_sync() skips volatile regs */
+	regmap_write(tx->regmap, CDC_TX_TOP_CSR_SWR_AMIC0_CTL,
+		     CDC_TX_SWR_MIC_CLK_DEFAULT);
+	regmap_write(tx->regmap, CDC_TX_TOP_CSR_SWR_AMIC1_CTL,
+		     CDC_TX_SWR_MIC_CLK_DEFAULT);
 
 	return 0;
 }
@@ -2642,6 +2678,9 @@ static const struct tx_macro_data lpass_ver_11 = {
 
 static const struct of_device_id tx_macro_dt_match[] = {
 	{
+		.compatible = "qcom,glymur-lpass-tx-macro",
+		.data = &lpass_ver_11,
+	}, {
 		/*
 		 * The block is actually LPASS v9.4, but keep LPASS v9 match
 		 * data and audio widgets, due to compatibility reasons.

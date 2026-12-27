@@ -337,6 +337,32 @@ void thermal_zone_device_critical_shutdown(struct thermal_zone_device *tz)
 	thermal_zone_device_halt(tz, HWPROT_ACT_SHUTDOWN);
 }
 
+/*
+ * Some sensors read garbage until firmware outside the kernel has set them
+ * up, early in boot. A zone with tzp->critical_holdoff_ms ignores its
+ * critical trip until that much time has passed since boot. A trip held off
+ * this way is acted on by the first update after the hold-off if the zone is
+ * still past it (see thermal_zone_handle_trips()); thermal_of only accepts
+ * the hold-off on a polled zone, so that update comes.
+ */
+static bool thermal_critical_held_off(struct thermal_zone_device *tz)
+{
+	return ktime_to_ms(ktime_get_boottime()) < tz->tzp->critical_holdoff_ms;
+}
+
+void thermal_zone_device_critical_holdoff(struct thermal_zone_device *tz)
+{
+	if (thermal_critical_held_off(tz)) {
+		dev_warn(&tz->device,
+			 "%s: critical temperature %d ignored during the boot hold-off\n",
+			 tz->type, tz->temperature);
+		tz->critical_held = true;
+		return;
+	}
+	tz->critical_held = false;
+	thermal_zone_device_critical(tz);
+}
+
 void thermal_zone_device_critical_reboot(struct thermal_zone_device *tz)
 {
 	thermal_zone_device_halt(tz, HWPROT_ACT_REBOOT);
@@ -530,6 +556,17 @@ static void thermal_zone_handle_trips(struct thermal_zone_device *tz,
 	/* Move all of the trips from the temporary list to trips_high. */
 	list_for_each_entry_safe(td, next, &way_down_list, list_node)
 		move_to_trips_high(tz, td);
+
+	/* A critical trip held off at boot and still reached acts now. */
+	if (tz->critical_held && !thermal_critical_held_off(tz)) {
+		tz->critical_held = false;
+		list_for_each_entry(td, &tz->trips_reached, list_node) {
+			if (td->trip.type == THERMAL_TRIP_CRITICAL) {
+				handle_critical_trips(tz, &td->trip);
+				break;
+			}
+		}
+	}
 
 	if (!list_empty(&tz->trips_reached)) {
 		td = list_last_entry(&tz->trips_reached,
@@ -1005,7 +1042,8 @@ out_kfree_cdev:
 	return ERR_PTR(ret);
 }
 
-int thermal_cooling_device_add(struct thermal_cooling_device *cdev, void *devdata)
+int thermal_cooling_device_add(struct thermal_cooling_device *cdev,
+			       struct device *parent, void *devdata)
 {
 	unsigned long current_state;
 	int ret;
@@ -1013,6 +1051,7 @@ int thermal_cooling_device_add(struct thermal_cooling_device *cdev, void *devdat
 	mutex_init(&cdev->lock);
 	INIT_LIST_HEAD(&cdev->thermal_instances);
 	cdev->updated = false;
+	cdev->device.parent = parent;
 	cdev->device.class = &thermal_class;
 	cdev->device.release = thermal_cdev_release;
 	device_initialize(&cdev->device);
@@ -1062,21 +1101,23 @@ out_put_device:
 }
 
 /**
- * thermal_cooling_device_register() - register a new thermal cooling device
+ * thermal_cooling_device_create() - register a new thermal cooling device
+ * @parent:	parent device (optional).
  * @type:	the thermal cooling device type.
  * @devdata:	device private data.
  * @ops:	standard thermal cooling devices callbacks.
  *
- * This interface function adds a new thermal cooling device (fan/processor/...)
- * to /sys/class/thermal/ folder as cooling_device[0-*]. It tries to bind itself
- * to all the thermal zone devices registered at the same time.
+ * Allocate and register a new thermal cooling device under the given parent (if
+ * not NULL) and with the given type, device data, and operations.  During the
+ * registration, it will be matched against all of the registered thermal zones
+ * and it will be bound to the matching ones.
  *
- * Return: a pointer to the created struct thermal_cooling_device or an
- * ERR_PTR. Caller must check return value with IS_ERR*() helpers.
+ * Return: A pointer to the created struct thermal_cooling_device or an ERR_PTR.
+ * Callers must use IS_ERR*() helpers to check the return value.
  */
-struct thermal_cooling_device *
-thermal_cooling_device_register(const char *type, void *devdata,
-				const struct thermal_cooling_device_ops *ops)
+struct thermal_cooling_device *thermal_cooling_device_create(
+			struct device *parent, const char *type, void *devdata,
+			const struct thermal_cooling_device_ops *ops)
 {
 	struct thermal_cooling_device *cdev;
 	int ret;
@@ -1085,13 +1126,13 @@ thermal_cooling_device_register(const char *type, void *devdata,
 	if (IS_ERR(cdev))
 		return cdev;
 
-	ret = thermal_cooling_device_add(cdev, devdata);
+	ret = thermal_cooling_device_add(cdev, parent, devdata);
 	if (ret)
 		return ERR_PTR(ret);
 
 	return cdev;
 }
-EXPORT_SYMBOL_GPL(thermal_cooling_device_register);
+EXPORT_SYMBOL_GPL(thermal_cooling_device_create);
 
 static void thermal_cooling_device_release(void *data)
 {
@@ -1662,7 +1703,7 @@ EXPORT_SYMBOL_GPL(thermal_zone_device_unregister);
  *
  * Return: On success returns a reference to an unique thermal zone with
  * matching name equals to @name, an ERR_PTR otherwise (-EINVAL for invalid
- * paramenters, -ENODEV for not found and -EEXIST for multiple matches).
+ * parameters, -ENODEV for not found and -EEXIST for multiple matches).
  */
 struct thermal_zone_device *thermal_zone_get_zone_by_name(const char *name)
 {

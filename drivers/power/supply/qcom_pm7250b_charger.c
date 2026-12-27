@@ -47,6 +47,8 @@
 #define  CHG_EN_POLARITY_BIT		BIT(6)
 
 /* DCDC_BASE = CHGR_BASE + 0x100 */
+#define AICL_ICL_STATUS			0x108
+#define  AICL_ICL_STEP_UA		50000
 #define POWER_PATH_STATUS		0x10b
 #define  USE_USBIN_BIT			BIT(4)
 #define  VALID_INPUT_POWER_SRC_BIT	BIT(0)
@@ -54,8 +56,14 @@
 /* USBIN_BASE = CHGR_BASE + 0x300 */
 #define USBIN_INT_RT_STS		0x310
 #define  USBIN_PLUGIN_RT_STS_BIT	BIT(4)
+#define CMD_ICL_OVERRIDE		0x342
+#define  ICL_OVERRIDE_BIT		BIT(0)
+#define USBIN_ICL_OPTIONS		0x366
+#define  USBIN_MODE_CHG_BIT		BIT(0)
 
 #define CHG_LIMIT_POLL_MS		20000
+/* How long the charger takes to settle on a state after a plug or a request */
+#define CHG_STATUS_SETTLE_MS		1500
 #define CHG_LIMIT_AUTO_HYST		5	/* resume this far below the end threshold */
 
 struct pm7250b_chg {
@@ -71,6 +79,7 @@ struct pm7250b_chg {
 	u8 end_thr;
 	u32 base;
 	bool sw_ctrl;		/* charge enable is driven by the command bit */
+	int last_status;	/* the status userspace was last told about */
 };
 
 static int pm7250b_chg_read(struct pm7250b_chg *chg, unsigned int off,
@@ -241,14 +250,28 @@ static void pm7250b_chg_limit_eval(struct pm7250b_chg *chg)
 	}
 }
 
+/*
+ * The charger changes state on its own (charging, full, paused) with no
+ * interrupt this driver takes, and only settles some time after a plug-in
+ * or a charge request. Tell userspace when the status it reads has changed.
+ */
 static void pm7250b_chg_limit_work(struct work_struct *work)
 {
 	struct pm7250b_chg *chg = container_of(to_delayed_work(work),
 					       struct pm7250b_chg, limit_work);
+	bool changed = false;
+	int status;
 
 	mutex_lock(&chg->lock);
 	pm7250b_chg_limit_eval(chg);
+	if (!pm7250b_chg_status(chg, &status) && status != chg->last_status) {
+		chg->last_status = status;
+		changed = true;
+	}
 	mutex_unlock(&chg->lock);
+
+	if (changed)
+		power_supply_changed(chg->psy);
 
 	schedule_delayed_work(&chg->limit_work,
 			      msecs_to_jiffies(CHG_LIMIT_POLL_MS));
@@ -259,6 +282,8 @@ static irqreturn_t pm7250b_chg_plugin_irq(int irq, void *data)
 	struct pm7250b_chg *chg = data;
 
 	power_supply_changed(chg->psy);
+	mod_delayed_work(system_wq, &chg->limit_work,
+			 msecs_to_jiffies(CHG_STATUS_SETTLE_MS));
 	return IRQ_HANDLED;
 }
 
@@ -290,6 +315,13 @@ static int pm7250b_chg_get_property(struct power_supply *psy,
 		return 0;
 	case POWER_SUPPLY_PROP_CHARGE_CONTROL_START_THRESHOLD:
 		val->intval = pm7250b_chg_start_thr(chg);
+		return 0;
+	case POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT:
+		/* The limit in force, after the input current limit search */
+		ret = pm7250b_chg_read(chg, AICL_ICL_STATUS, &stat);
+		if (ret)
+			return ret;
+		val->intval = stat * AICL_ICL_STEP_UA;
 		return 0;
 	default:
 		return -EINVAL;
@@ -348,6 +380,10 @@ static int pm7250b_chg_set_property(struct power_supply *psy,
 	}
 	mutex_unlock(&chg->lock);
 
+	if (!ret)
+		mod_delayed_work(system_wq, &chg->limit_work,
+				 msecs_to_jiffies(CHG_STATUS_SETTLE_MS));
+
 	return ret;
 }
 
@@ -367,6 +403,7 @@ static const enum power_supply_property pm7250b_chg_props[] = {
 	POWER_SUPPLY_PROP_CHARGE_BEHAVIOUR,
 	POWER_SUPPLY_PROP_CHARGE_CONTROL_START_THRESHOLD,
 	POWER_SUPPLY_PROP_CHARGE_CONTROL_END_THRESHOLD,
+	POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT,
 };
 
 static const struct power_supply_desc pm7250b_chg_desc = {
@@ -425,6 +462,23 @@ static int pm7250b_chg_probe(struct platform_device *pdev)
 
 	chg->sw_ctrl = !(cfg2 & CHG_EN_SRC_BIT);
 
+	/*
+	 * The Pixel 5a's bootloader leaves the input current limit in USB
+	 * mode (500 mA), which the charger then keeps whatever is plugged
+	 * in. Let the charger set it from the adapter it
+	 * detects, as the vendor driver does when nothing asks for a limit:
+	 * 500 mA for a USB port, USBIN_CURRENT_LIMIT_CFG for a charger.
+	 */
+	ret = regmap_set_bits(chg->regmap, chg->base + USBIN_ICL_OPTIONS,
+			      USBIN_MODE_CHG_BIT);
+	if (!ret)
+		ret = regmap_clear_bits(chg->regmap,
+					chg->base + CMD_ICL_OVERRIDE,
+					ICL_OVERRIDE_BIT);
+	if (ret)
+		return dev_err_probe(dev, ret,
+				     "cannot set the input current limit mode\n");
+
 	dev_info(dev,
 		 "CHGR_CFG2=0x%02x (CHG_EN_SRC=%s, CHG_EN_POLARITY=%s) ENABLE_CMD=0x%02x STATUS_1=0x%02x: %s\n",
 		 cfg2, (cfg2 & CHG_EN_SRC_BIT) ? "pin" : "command",
@@ -463,9 +517,8 @@ static int pm7250b_chg_probe(struct platform_device *pdev)
 		return dev_err_probe(dev, irq, "no plug-in interrupt\n");
 	}
 
-	if (chg->gauge)
-		schedule_delayed_work(&chg->limit_work,
-				      msecs_to_jiffies(CHG_LIMIT_POLL_MS));
+	schedule_delayed_work(&chg->limit_work,
+			      msecs_to_jiffies(CHG_LIMIT_POLL_MS));
 
 	return 0;
 }

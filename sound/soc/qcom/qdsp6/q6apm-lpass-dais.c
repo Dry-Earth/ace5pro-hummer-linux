@@ -17,6 +17,7 @@
 #include "q6dsp-common.h"
 #include "audioreach.h"
 #include "q6apm.h"
+#include "q6bt-cp.h"
 #include "q6prm.h"
 #include "q6apm-voice-backend.h"
 
@@ -269,6 +270,19 @@ static int q6apm_lpass_dai_prepare(struct snd_pcm_substream *substream, struct s
 	}
 
 	cfg->direction = substream->stream;
+	if (dai->id == SLIMBUS_6_RX || dai->id == SLIMBUS_6_TX) {
+		u8 dir_id = (dai->id == SLIMBUS_6_RX) ?
+			    Q6BT_CP_STREAM_SCO_RX : Q6BT_CP_STREAM_SCO_TX;
+		u8 codec_id = (cfg->sample_rate >= 16000) ?
+			      Q6BT_CP_CODEC_MSBC_AAC : Q6BT_CP_CODEC_CVSD_SBC;
+
+		rc = q6bt_cp_prepare_stream(dir_id, cfg->sample_rate, codec_id, true);
+		if (rc) {
+			dev_err(dai->dev, "Failed to configure bt_cp_ctrl (%d)\n", rc);
+			goto err;
+		}
+	}
+
 	rc = q6apm_graph_media_format_pcm(dai_data->graph[dai->id], cfg);
 	if (rc) {
 		dev_err(dai->dev, "Failed to set media format %d\n", rc);
@@ -404,6 +418,7 @@ static int q6tdm_set_tdm_slot(struct snd_soc_dai *dai,
 
 	switch (dai->id) {
 	case PRIMARY_TDM_RX_0 ... QUINARY_TDM_TX_7:
+	case AIF_TDM_RX_0 ... AIF_TDM_TX_12:
 		slot_mask = (dai->id & 0x1) ? tx_mask : rx_mask;
 		if (slot_mask & ~cap_mask) {
 			dev_err(dai->dev, "%s: invalid slot mask 0x%x for %d slots\n",
@@ -452,6 +467,14 @@ static const struct snd_soc_dai_ops q6hdmi_ops = {
 	.trigger	= q6apm_lpass_dai_trigger,
 };
 
+static const struct snd_soc_dai_ops q6slim_ops = {
+	.prepare	= q6apm_lpass_dai_prepare,
+	.startup	= q6apm_lpass_dai_startup,
+	.shutdown	= q6apm_lpass_dai_shutdown,
+	.hw_params	= q6dma_hw_params,
+	.trigger	= q6apm_lpass_dai_trigger,
+};
+
 static const struct snd_soc_dai_ops q6tdm_ops = {
 	.prepare	= q6apm_lpass_dai_prepare,
 	.startup	= q6apm_lpass_dai_startup,
@@ -492,6 +515,7 @@ static int of_q6apm_parse_dai_data(struct device *dev,
 		case QUINARY_MI2S_RX ... QUINARY_MI2S_TX:
 		case SENARY_MI2S_RX ... SENARY_MI2S_TX:
 		case PRIMARY_TDM_RX_0 ... QUINARY_TDM_TX_7:
+		case AIF_MI2S_RX_0 ... AIF_TDM_TX_12:
 			priv = &data->priv[id];
 			priv->mclk = of_clk_get_by_name(node, "mclk");
 			if (IS_ERR(priv->mclk)) {
@@ -539,7 +563,7 @@ static int q6apm_lpass_dai_dev_probe(struct platform_device *pdev)
 	int num_dais;
 	int ret;
 
-	dai_data = devm_kzalloc(dev, sizeof(*dai_data), GFP_KERNEL);
+	dai_data = devm_kzalloc_obj(dev, *dai_data);
 	if (!dai_data)
 		return -ENOMEM;
 
@@ -556,6 +580,7 @@ static int q6apm_lpass_dai_dev_probe(struct platform_device *pdev)
 	cfg.q6i2s_ops = &q6i2s_ops;
 	cfg.q6dma_ops = &q6dma_ops;
 	cfg.q6hdmi_ops = &q6hdmi_ops;
+	cfg.q6slim_ops = &q6slim_ops;
 	cfg.q6tdm_ops = &q6tdm_ops;
 	dais = q6dsp_audio_ports_set_config(dev, &cfg, &num_dais);
 

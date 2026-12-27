@@ -9,6 +9,7 @@
 #include <media/v4l2-mem2mem.h>
 #include <media/videobuf2-dma-contig.h>
 
+#include "iris_ctrls.h"
 #include "iris_vidc.h"
 #include "iris_instance.h"
 #include "iris_vdec.h"
@@ -66,7 +67,8 @@ static int iris_add_session(struct iris_inst *inst)
 	list_for_each_entry(iter, &core->instances, list)
 		count++;
 
-	if (count >= core->iris_platform_data->max_session_count)
+	if (count >= core->iris_platform_data->max_session_count *
+		     max(core->iris_platform_data->num_cores, 1U))
 		return -EBUSY;
 
 	list_add_tail(&inst->list, &core->instances);

@@ -110,6 +110,7 @@ static const struct qcom_clk_ref_desc * const tcsr_cc_glymur_clk_descs[] = {
 	[TCSR_EDP_CLKREF_EN] = &(const struct qcom_clk_ref_desc) {
 		.name = "tcsr_edp_clkref_en",
 		.offset = 0x60,
+		.flags = CLK_IGNORE_UNUSED,
 		.regulator_names = glymur_tcsr_tx1_rpt0_rx0_regulators,
 		.num_regulators = ARRAY_SIZE(glymur_tcsr_tx1_rpt0_rx0_regulators),
 	},
@@ -191,6 +192,7 @@ static const struct qcom_clk_ref_desc * const tcsr_cc_mahua_clk_descs[] = {
 	[TCSR_EDP_CLKREF_EN] = &(const struct qcom_clk_ref_desc) {
 		.name = "tcsr_edp_clkref_en",
 		.offset = 0x60,
+		.flags = CLK_IGNORE_UNUSED,
 		.regulator_names = mahua_tcsr_tx1_rpt0_rx0_regulators,
 		.num_regulators = ARRAY_SIZE(mahua_tcsr_tx1_rpt0_rx0_regulators),
 	},
@@ -296,17 +298,7 @@ static struct platform_driver tcsr_cc_glymur_driver = {
 	},
 };
 
-static int __init tcsr_cc_glymur_init(void)
-{
-	return platform_driver_register(&tcsr_cc_glymur_driver);
-}
-subsys_initcall(tcsr_cc_glymur_init);
-
-static void __exit tcsr_cc_glymur_exit(void)
-{
-	platform_driver_unregister(&tcsr_cc_glymur_driver);
-}
-module_exit(tcsr_cc_glymur_exit);
+subsys_platform_driver(tcsr_cc_glymur_driver);
 
 MODULE_DESCRIPTION("QTI TCSRCC Glymur Driver");
 MODULE_LICENSE("GPL");

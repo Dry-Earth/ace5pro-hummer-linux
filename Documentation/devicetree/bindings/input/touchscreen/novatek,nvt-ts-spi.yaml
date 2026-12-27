@@ -15,13 +15,19 @@ description:
   host each time the panel powers it up, so it runs while the panel does. It
   can also sense an active stylus.
 
+  The NT36675 is the touch side of the display and touch IC in the Motorola
+  edge 2021 (berlna). Its firmware reports 12-bit packed coordinates with a
+  checksum, and its reset line follows the panel's reset.
+
 allOf:
   - $ref: touchscreen.yaml#
   - $ref: /schemas/spi/spi-peripheral-props.yaml#
 
 properties:
   compatible:
-    const: novatek,NVT-ts-spi
+    enum:
+      - novatek,NVT-ts-spi
+      - novatek,nt36675-spi
 
   reg:
     maxItems: 1
@@ -46,10 +52,29 @@ properties:
     type: boolean
     description: An active stylus is used with the panel.
 
+  novatek,nt36532:
+    type: boolean
+    description:
+      The controller is an NT36532 with a known memory map. It uses the fixed
+      NT36532 map instead of SPI chip detection when it is a panel follower,
+      and follows the panel enable/disable sequence used by the Xiaomi Pad 6
+      Pro (defer follower registration until probe resources exist, keep the
+      IRQ disabled until firmware is reloaded, and fail closed on resume).
+
   novatek,pen-max-pressure:
     $ref: /schemas/types.yaml#/definitions/uint32
     default: 16384
     description: The highest stylus pressure the firmware reports.
+
+  novatek,pen-enable-cmd:
+    $ref: /schemas/types.yaml#/definitions/uint8-array
+    minItems: 2
+    maxItems: 4
+    description: |
+      Raw host command that enables active stylus sensing when written to
+      the host command register. The last byte is cleared to 0 to disable
+      it before the display is turned off; the liuqin stock driver uses
+      0x7b 0x01. Overrides novatek,pen-type when present.
 
   novatek,pen-type:
     $ref: /schemas/types.yaml#/definitions/uint32
@@ -89,6 +114,7 @@ properties:
 
 dependencies:
   novatek,pen-max-pressure: [ 'novatek,pen-support' ]
+  novatek,pen-enable-cmd: [ 'novatek,pen-support' ]
   novatek,pen-type: [ 'novatek,pen-support' ]
   novatek,pen-opp: [ 'novatek,pen-type' ]
 
@@ -96,6 +122,22 @@ required:
   - compatible
   - reg
   - irq-gpios
+
+if:
+  properties:
+    compatible:
+      const: novatek,nt36675-spi
+then:
+  properties:
+    novatek,pen-support: false
+    reset-gpios: false
+    spi-max-frequency:
+      maximum: 9600000
+  required:
+    - panel
+    - firmware-name
+    - touchscreen-size-x
+    - touchscreen-size-y
 
 unevaluatedProperties: false
 
@@ -121,6 +163,24 @@ examples:
             touchscreen-inverted-x;
             touchscreen-swapped-x-y;
             wakeup-source;
+        };
+    };
+  - |
+    #include <dt-bindings/gpio/gpio.h>
+    spi {
+        #address-cells = <1>;
+        #size-cells = <0>;
+
+        touchscreen@0 {
+            compatible = "novatek,nt36675-spi";
+            reg = <0>;
+            spi-max-frequency = <9600000>;
+            irq-gpios = <&tlmm 81 GPIO_ACTIVE_HIGH>;
+            panel = <&panel>;
+            firmware-name = "novatek/novatek_ts-NT36675-21061805-603a-berlna.bin";
+            novatek,spi-rd-fast-addr = <0x3f310>;
+            touchscreen-size-x = <1080>;
+            touchscreen-size-y = <2460>;
         };
     };
 ...

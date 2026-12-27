@@ -92,6 +92,22 @@ properties:
 
   ieee80211-freq-limit: true
 
+  nvmem-cells:
+    minItems: 1
+    maxItems: 3
+    description:
+      References to nvmem cells for MAC address and/or calibration data.
+      Supported cell names are mac-address, calibration, and pre-calibration.
+
+  nvmem-cell-names:
+    minItems: 1
+    maxItems: 3
+    items:
+      enum:
+        - mac-address
+        - calibration
+        - pre-calibration
+
   qcom,calibration-data:
     $ref: /schemas/types.yaml#/definitions/uint8-array
     description:
@@ -147,6 +163,15 @@ properties:
     description:
       Whether to skip executing an SCM call that reassigns the memory
       region ownership.
+
+  qcom,msa-secure-size:
+    $ref: /schemas/types.yaml#/definitions/uint32
+    description:
+      Size in bytes of the secure region at the start of the MSA memory. The
+      firmware uses the rest as a non-secure region. If present, the memory is
+      assigned to the firmware before the modem that runs it is started,
+      instead of when the firmware asks for it. On SDM845 assigning memory
+      while the modem runs can hang the SoC.
 
   qcom,no-msa-ready-indicator:
     type: boolean
@@ -408,4 +433,4 @@ examples:
                           "msi15",
                           "legacy";
         ieee80211-freq-limit = <5470000 5875000>;
-      };
+    };

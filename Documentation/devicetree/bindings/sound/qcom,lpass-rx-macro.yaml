@@ -22,6 +22,7 @@ properties:
       - items:
           - enum:
               - qcom,eliza-lpass-rx-macro
+              - qcom,glymur-lpass-rx-macro
               - qcom,kaanapali-lpass-rx-macro
               - qcom,sm8650-lpass-rx-macro
               - qcom,sm8750-lpass-rx-macro
@@ -44,6 +45,13 @@ properties:
   clock-names:
     minItems: 3
     maxItems: 5
+
+  qcom,driver-clock-order:
+    type: boolean
+    description:
+      Manage the clocks through the macro driver's existing references and
+      enable them in codec-resource-first order instead of using generic
+      PM clock ordering.
 
   clock-output-names:
     maxItems: 1

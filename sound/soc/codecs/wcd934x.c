@@ -536,6 +536,7 @@ struct wcd934x_codec {
 	int rate;
 	u32 version;
 	u32 hph_mode;
+	/* id of the capture DAI that owns the port, 0 (AIF1_PB) if none does */
 	u32 tx_port_value[WCD934X_TX_MAX];
 	u32 rx_port_value[WCD934X_RX_MAX];
 	int sido_input_src;
@@ -1706,7 +1707,7 @@ static int wcd934x_slim_set_hw_params(struct wcd934x_codec *wcd,
 		cfg->port_mask |= BIT(ch->port);
 	}
 
-	cfg->chs = kcalloc(cfg->ch_count, sizeof(unsigned int), GFP_KERNEL);
+	cfg->chs = kzalloc_objs(unsigned int, cfg->ch_count);
 	if (!cfg->chs)
 		return -ENOMEM;
 
@@ -2130,9 +2131,9 @@ static struct clk *wcd934x_register_mclk_output(struct wcd934x_codec *wcd)
 	struct device *dev = wcd->dev;
 	struct device_node *np = dev->parent->of_node;
 	const char *parent_clk_name = NULL;
+	struct clk_init_data init = {};
 	const char *clk_name = "mclk";
 	struct clk_hw *hw;
-	struct clk_init_data init;
 	int ret;
 
 	if (of_property_read_u32(np, "clock-frequency", &wcd->rate))
@@ -3766,11 +3767,12 @@ static int slim_tx_mixer_get(struct snd_kcontrol *kc,
 	struct snd_soc_dapm_context *dapm = snd_soc_dapm_kcontrol_to_dapm(kc);
 	struct device *dev = snd_soc_dapm_to_dev(dapm);
 	struct wcd934x_codec *wcd = dev_get_drvdata(dev);
+	struct snd_soc_dapm_widget *widget = snd_soc_dapm_kcontrol_to_widget(kc);
 	struct soc_mixer_control *mixer =
 			(struct soc_mixer_control *)kc->private_value;
 	int port_id = mixer->shift;
 
-	ucontrol->value.integer.value[0] = wcd->tx_port_value[port_id];
+	ucontrol->value.integer.value[0] = wcd->tx_port_value[port_id] == widget->shift;
 
 	return 0;
 }
@@ -3789,8 +3791,8 @@ static int slim_tx_mixer_put(struct snd_kcontrol *kc,
 	int dai_id = widget->shift;
 	int port_id = mixer->shift;
 
-	/* only add to the list if value not set */
-	if (enable == wcd->tx_port_value[port_id])
+	/* only add to the list if the port is not in this DAI's list already */
+	if (enable == (wcd->tx_port_value[port_id] == dai_id))
 		return 0;
 
 	if (enable) {
@@ -3815,7 +3817,7 @@ static int slim_tx_mixer_put(struct snd_kcontrol *kc,
 			return 0;
 	 }
 
-	wcd->tx_port_value[port_id] = enable;
+	wcd->tx_port_value[port_id] = enable ? dai_id : 0;
 	snd_soc_dapm_mixer_update_power(widget->dapm, kc, enable, update);
 
 	return 1;
@@ -5845,7 +5847,7 @@ static int wcd934x_codec_probe(struct platform_device *pdev)
 	struct wcd934x_codec *wcd;
 	int ret, irq;
 
-	wcd = devm_kzalloc(dev, sizeof(*wcd), GFP_KERNEL);
+	wcd = devm_kzalloc_obj(dev, *wcd);
 	if (!wcd)
 		return -ENOMEM;
 

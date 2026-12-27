@@ -120,6 +120,17 @@ config VIDEO_GC2145
 	  To compile this driver as a module, choose M here: the
 	  module will be called gc2145.
 
+config VIDEO_GC2375
+	tristate "GalaxyCore GC2375 sensor support"
+	select FW_LOADER
+	select V4L2_CCI_I2C
+	help
+	  This is a Video4Linux2 sensor driver for the GalaxyCore
+	  GC2375 camera.
+
+	  To compile this driver as a module, choose M here: the
+	  module will be called gc2375.
+
 config VIDEO_HI556
 	tristate "Hynix Hi-556 sensor support"
 	help
@@ -146,6 +157,27 @@ config VIDEO_HI847
 
           To compile this driver as a module, choose M here: the
           module will be called hi847.
+
+config VIDEO_HM1092
+	tristate "Himax HM1092 sensor support"
+	select V4L2_CCI_I2C
+	help
+	  This is a Video4Linux2 sensor driver for the Himax HM1092
+	  monochrome near-infrared camera.
+
+	  To compile this driver as a module, choose M here: the
+	  module will be called hm1092.
+
+config VIDEO_HM1246
+	tristate "Himax HM1246 sensor support"
+	depends on OF
+	select V4L2_CCI_I2C
+	help
+	  This is a Video4Linux2 sensor driver for the Himax
+	  HM1246 camera.
+
+	  To compile this driver as a module, choose M here: the
+	  module will be called hm1246.
 
 config VIDEO_IMX111
 	tristate "Sony IMX111 sensor support"
@@ -178,6 +210,17 @@ config VIDEO_IMX214
 
 	  To compile this driver as a module, choose M here: the
 	  module will be called imx214.
+
+config VIDEO_IMX596
+	tristate "Sony IMX596 sensor support"
+	depends on I2C && VIDEO_DEV
+	select NVMEM
+	select V4L2_CCI_I2C
+	help
+	  Support the Sony IMX596 four-lane RAW10 sensor at 19.2 MHz with
+	  on-sensor phase detection and a four-lane C-PHY link, as found in
+	  the Xiaomi Pad 6 Pro front camera. Choose Y here to build the
+	  driver in, or M to build it as a module.
 
 config VIDEO_IMX219
 	tristate "Sony IMX219 sensor support"
@@ -293,6 +336,7 @@ config VIDEO_IMX355
 config VIDEO_IMX481
 	tristate "Sony IMX481 sensor support"
 	depends on I2C && VIDEO_DEV
+	select FW_LOADER
 	select MEDIA_CONTROLLER
 	select V4L2_FWNODE
 	select VIDEO_V4L2_SUBDEV_API
@@ -365,6 +409,24 @@ config VIDEO_IMX471
 	  To compile this driver as a module, choose M here: the
 	  module will be called imx471.
 
+config VIDEO_IMX586
+	tristate "Sony IMX586 sensor support"
+	select FW_LOADER
+	select V4L2_CCI_I2C
+	help
+	  This is a Video4Linux2 sensor driver for the Sony
+	  IMX586 camera.
+
+	  To compile this driver as a module, choose M here: the
+	  module will be called imx586.
+
+config VIDEO_IMX663
+	tristate "Sony IMX663 sensor support"
+	select V4L2_CCI_I2C
+	help
+	  This is a Video4Linux2 sensor driver for the Sony IMX663 camera.
+
+
 config VIDEO_IMX709
 	tristate "Sony IMX709 sensor support"
 	depends on GPIOLIB
@@ -386,6 +448,27 @@ config VIDEO_IMX906
 
 	  To compile this driver as a module, choose M here: the
 	  module will be called imx906.
+
+config VIDEO_IMX582
+	tristate "Sony IMX582 sensor support"
+	select V4L2_CCI_I2C
+	help
+	  This is a Video4Linux2 sensor driver for the Sony
+	  IMX582 camera.
+
+	  To compile this driver as a module, choose M here: the
+	  module will be called imx582.
+
+config VIDEO_IMX576
+        tristate "Sony IMX576 sensor support"
+        select V4L2_CCI_I2C
+	select VIDEO_CCS_PLL
+        help
+          This is a Video4Linux2 sensor driver for the Sony
+          IMX576 camera.
+
+          To compile this driver as a module, choose M here: the
+          module will be called imx576.
 
 config VIDEO_IMX678
 	tristate "Sony IMX678 sensor support"
@@ -506,6 +589,16 @@ config VIDEO_OG0VE1B
 	  To compile this driver as a module, choose M here: the
 	  module will be called og0ve1b.
 
+config VIDEO_OS02G10
+	tristate "OmniVision OS02G10 sensor support"
+	select V4L2_CCI_I2C
+	help
+	  This is a Video4Linux2 sensor driver for Omnivision
+	  OS02G10 camera sensor.
+
+	  To compile this driver as a module, choose M here: the
+	  module will be called os02g10.
+
 config VIDEO_OS05B10
         tristate "OmniVision OS05B10 sensor support"
         select V4L2_CCI_I2C
@@ -534,6 +627,15 @@ config VIDEO_OV02A10
 
 	  To compile this driver as a module, choose M here: the
 	  module will be called ov02a10.
+
+config VIDEO_OV02B1B
+	tristate "OmniVision OV02B1B sensor support"
+	help
+	  This is a Video4Linux2 sensor driver for the OmniVision
+	  OV02B1B camera.
+
+	  To compile this driver as a module, choose M here: the
+	  module will be called ov02b1b.
 
 config VIDEO_OV02E10
 	tristate "OmniVision OV02E10 sensor support"
@@ -575,6 +677,16 @@ config VIDEO_OV02F10
 
 	  To compile this driver as a module, choose M here: the
 	  module will be called ov02f10.
+
+config VIDEO_OV05C10
+	tristate "OmniVision OV05C10 sensor support"
+	select V4L2_CCI_I2C
+	help
+	  This is a Video4Linux2 sensor driver for the OmniVision
+	  OV05C10 camera.
+
+	  To compile this driver as a module, choose M here: the
+	  module will be called ov05c10.
 
 config VIDEO_OV08D10
         tristate "OmniVision OV08D10 sensor support"
@@ -688,6 +800,16 @@ config VIDEO_OV2740
 
 	  To compile this driver as a module, choose M here: the
 	  module will be called ov2740.
+
+config VIDEO_OV32B40
+	tristate "OmniVision OV32B40 sensor support"
+	select V4L2_CCI_I2C
+	help
+	  This is a V4L2 sensor driver for the OmniVision OV32B40 32MP raw
+	  camera sensor.
+
+	  To compile this driver as a module, choose M here: the
+	  module will be called ov32b40.
 
 config VIDEO_OV4689
 	tristate "OmniVision OV4689 sensor support"
@@ -988,11 +1110,31 @@ config VIDEO_S5K3P9
 	  To compile this driver as a module, choose M here: the
 	  module will be called s5k3p9.
 
+config VIDEO_S5K3T2
+	tristate "Samsung S5K3T2 sensor support"
+	select V4L2_CCI_I2C
+	help
+	  This is a V4L2 sensor driver for Samsung S5K3T2 20MP raw
+	  camera sensor.
+
+	  To compile this driver as a module, choose M here: the
+	  module will be called s5k3t2.
+
 config VIDEO_S5K5BAF
 	tristate "Samsung S5K5BAF sensor support"
 	help
 	  This is a V4L2 sensor driver for Samsung S5K5BAF 2M
 	  camera sensor with an embedded SoC image signal processor.
+
+config VIDEO_S5K4H7
+	tristate "Samsung S5K4H7 sensor support"
+	select V4L2_CCI_I2C
+	help
+	  This is a V4L2 sensor driver for the Samsung S5K4H7 8MP raw
+	  camera sensor.
+
+	  To compile this driver as a module, choose M here: the
+	  module will be called s5k4h7.
 
 config VIDEO_S5K5E9
 	tristate "Samsung S5K5E9 sensor support"
@@ -1144,6 +1286,15 @@ config VIDEO_AD5820
 	  This is a driver for the AD5820 camera lens voice coil.
 	  It is used for example in Nokia N900 (RX-51).
 
+config VIDEO_LC898249
+	tristate "onsemi LC898249/LC898262 lens voice coil support"
+	depends on I2C && VIDEO_DEV
+	select MEDIA_CONTROLLER
+	select VIDEO_V4L2_SUBDEV_API
+	help
+	  This is a driver for the onsemi LC898249 and LC898262 VCM lens
+	  actuators.
+
 config VIDEO_LC898217
 	tristate "ON Semiconductor LC898217/LC898217XC lens voice coil support"
 	help
@@ -1178,6 +1329,16 @@ config VIDEO_DW9719
 	  This is designed for linear control of voice coil motors,
 	  controlled via I2C serial interface.
 
+config VIDEO_GT9764
+	tristate "Q-Tech GT9764 lens support"
+	depends on I2C && VIDEO_DEV
+	select V4L2_CCI_I2C
+	help
+	  Support the Q-Tech GT9764 voice coil actuator used by the Xiaomi
+	  Pad 6 Pro main camera for autofocus and optical image
+	  stabilisation. Choose Y here to build the driver in, or M to
+	  build it as a module.
+
 config VIDEO_DW9768
 	tristate "DW9768 lens voice coil support"
 	help
@@ -1203,6 +1364,17 @@ config VIDEO_DW9807_VCM
 	  DW9807 is a 10 bit DAC with 100mA output current sink
 	  capability. This is designed for linear control of
 	  voice coil motors, controlled via I2C serial interface.
+
+config VIDEO_LC898129
+	tristate "LC898129 lens focus support"
+	select V4L2_CCI_I2C
+	help
+	  This is a driver for the focus voice coil of camera modules
+	  built around the onsemi LC898129 lens controller, such as the
+	  Google Pixel 5a's main camera.
+
+	  To compile this driver as a module, choose M here: the
+	  module will be called lc898129.
 
 endif
 
@@ -1555,6 +1727,25 @@ config VIDEO_ISL7998X
 	help
 	  Support for Intersil ISL7998x analog to MIPI-CSI2 or
 	  BT.656 decoder.
+
+config VIDEO_IT6625
+	tristate "IT6625 HDMI to MIPI CSI bridge"
+	depends on VIDEO_DEV && I2C
+	depends on OF
+	select CEC_CORE
+	select HDMI
+	select MEDIA_CONTROLLER
+	select REGMAP_I2C
+	select V4L2_FWNODE
+	select VIDEO_V4L2_SUBDEV_API
+	help
+	  V4L2 subdevice driver for the ITE IT6625/IT6626 HDMI to MIPI
+	  CSI-2 bridge chips. IT6625 accepts an HDMI 2.0 input and
+	  IT6626 an HDMI 2.1 input, converting it to a MIPI CSI-2
+	  output. The driver also exposes an HDMI CEC adapter.
+
+	  To compile this driver as a module, choose M here: the
+	  module will be called it6625.
 
 config VIDEO_LT6911UXE
 	tristate "Lontium LT6911UXE decoder"
@@ -2032,39 +2223,7 @@ config VIDEO_DS90UB960
 	  Device driver for the Texas Instruments DS90UB954, DS90UB960
 	  FPD-Link III Deserializers and DS90UB9702 FPD-Link IV Deserializer.
 
-config VIDEO_MAX96714
-	tristate "Maxim MAX96714 GMSL2 deserializer"
-	depends on OF && I2C && VIDEO_DEV
-	select I2C_MUX
-	select MEDIA_CONTROLLER
-	select GPIOLIB
-	select V4L2_CCI_I2C
-	select V4L2_FWNODE
-	select VIDEO_V4L2_SUBDEV_API
-	help
-	  Device driver for the Maxim MAX96714 GMSL2 Deserializer.
-	  MAX96714 deserializers convert a GMSL2 input to MIPI CSI-2
-	  output.
-
-	  To compile this driver as a module, choose M here: the
-	  module will be called max96714.
-
-config VIDEO_MAX96717
-	tristate "Maxim MAX96717 GMSL2 Serializer support"
-	depends on I2C && VIDEO_DEV && COMMON_CLK
-	select I2C_MUX
-	select MEDIA_CONTROLLER
-	select GPIOLIB
-	select V4L2_CCI_I2C
-	select V4L2_FWNODE
-	select VIDEO_V4L2_SUBDEV_API
-	help
-	  Device driver for the Maxim MAX96717 GMSL2 Serializer.
-	  MAX96717 serializers convert video on a MIPI CSI-2
-	  input to a GMSL2 output.
-
-	  To compile this driver as a module, choose M here: the
-	  module will be called max96717.
+source "drivers/media/i2c/maxim-serdes/Kconfig"
 
 endmenu
 

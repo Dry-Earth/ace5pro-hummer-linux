@@ -599,6 +599,21 @@ static const struct adc5_data adc5_gen3_data_pmic = {
 			     16000, 32000, 64000, 128000 },
 };
 
+static const struct adc5_data adc5_gen3_data_pmk8850 = {
+	.full_scale_code_volt = 0x70e4,
+	.full_scale_code_raw = 0xffff,	/* ratiometric codes use all 16 bits */
+	.sid_mask = ADC5_GEN3_SID_MASK,
+	.adc_chans = adc5_gen3_chans_pmic,
+	.info = &adc5_gen3_info,
+	.decimation = (unsigned int [ADC5_DECIMATION_SAMPLES_MAX])
+			   { 85, 340, 1360 },
+	.hw_settle_1 = (unsigned int [VADC_HW_SETTLE_SAMPLES_MAX])
+			   { 15, 100, 200, 300,
+			     400, 500, 600, 700,
+			     1000, 2000, 4000, 8000,
+			     16000, 32000, 64000, 128000 },
+};
+
 static const struct adc5_data adc5_gen4_data_pmic = {
 	.full_scale_code_volt = 0x70e4,
 	.full_scale_code_raw = 0xffff,	/* ratiometric codes use all 16 bits */
@@ -615,6 +630,10 @@ static const struct adc5_data adc5_gen4_data_pmic = {
 };
 
 static const struct of_device_id adc5_match_table[] = {
+	{
+		.compatible = "qcom,pmk8850-spmi-adc5-gen3",
+		.data = &adc5_gen3_data_pmk8850,
+	},
 	{
 		.compatible = "qcom,spmi-adc5-gen3",
 		.data = &adc5_gen3_data_pmic,
@@ -640,13 +659,12 @@ static int adc5_get_fw_data(struct adc5_chip *adc)
 	if (!adc->nchannels)
 		return dev_err_probe(dev, -EINVAL, "No ADC channels found\n");
 
-	adc->iio_chans = devm_kcalloc(dev, adc->nchannels,
-				      sizeof(*adc->iio_chans), GFP_KERNEL);
+	adc->iio_chans = devm_kzalloc_objs(dev, *adc->iio_chans, adc->nchannels);
 	if (!adc->iio_chans)
 		return -ENOMEM;
 
-	adc->chan_props = devm_kcalloc(dev, adc->nchannels,
-				       sizeof(*adc->chan_props), GFP_KERNEL);
+	adc->chan_props = devm_kzalloc_objs(dev, *adc->chan_props,
+					    adc->nchannels);
 	if (!adc->chan_props)
 		return -ENOMEM;
 
@@ -706,7 +724,7 @@ static int adc5_gen3_add_aux_tm_device(struct adc5_chip *adc, int id)
 	struct tm5_aux_dev_wrapper *aux_device;
 	int i, ret, i_tm = 0;
 
-	aux_device = devm_kzalloc(adc->dev, sizeof(*aux_device), GFP_KERNEL);
+	aux_device = devm_kzalloc_obj(adc->dev, *aux_device);
 	if (!aux_device)
 		return -ENOMEM;
 
@@ -715,9 +733,9 @@ static int adc5_gen3_add_aux_tm_device(struct adc5_chip *adc, int id)
 	aux_device->aux_dev.dev.parent = adc->dev;
 	aux_device->aux_dev.dev.release = adc5_gen3_aux_device_release;
 
-	aux_device->tm_props = devm_kcalloc(adc->dev, adc->n_tm_channels,
-					    sizeof(*aux_device->tm_props),
-					    GFP_KERNEL);
+	aux_device->tm_props = devm_kzalloc_objs(adc->dev,
+						 *aux_device->tm_props,
+						 adc->n_tm_channels);
 	if (!aux_device->tm_props)
 		return -ENOMEM;
 
@@ -835,8 +853,7 @@ static int adc5_gen3_probe(struct platform_device *pdev)
 
 	adc->dev_data.num_sdams = ret;
 
-	reg = devm_kcalloc(dev, adc->dev_data.num_sdams, sizeof(u32),
-			   GFP_KERNEL);
+	reg = devm_kzalloc_objs(dev, u32, adc->dev_data.num_sdams);
 	if (!reg)
 		return -ENOMEM;
 
@@ -846,9 +863,8 @@ static int adc5_gen3_probe(struct platform_device *pdev)
 		return dev_err_probe(dev, ret,
 				     "Failed to read reg property\n");
 
-	adc->dev_data.base = devm_kcalloc(dev, adc->dev_data.num_sdams,
-					  sizeof(*adc->dev_data.base),
-					  GFP_KERNEL);
+	adc->dev_data.base = devm_kzalloc_objs(dev, *adc->dev_data.base,
+					       adc->dev_data.num_sdams);
 	if (!adc->dev_data.base)
 		return -ENOMEM;
 

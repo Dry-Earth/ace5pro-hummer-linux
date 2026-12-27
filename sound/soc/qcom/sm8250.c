@@ -157,6 +157,16 @@ static int sm8250_snd_init(struct snd_soc_pcm_runtime *rtd)
 		return snd_soc_dapm_add_routes(dapm,
 					       sm8250_tert_tdm_routes,
 					       ARRAY_SIZE(sm8250_tert_tdm_routes));
+	case RX_CODEC_DMA_RX_0:
+		/*
+		 * The RX macro digital gain goes up to +40 dB. Userspace that
+		 * maps full volume to the top of the range (PipeWire, PulseAudio)
+		 * would clip there, so stop the interpolator gains at 0 dB.
+		 */
+		snd_soc_limit_volume(rtd->card, "RX_RX0 Digital Volume", 84);
+		snd_soc_limit_volume(rtd->card, "RX_RX1 Digital Volume", 84);
+		snd_soc_limit_volume(rtd->card, "RX_RX2 Digital Volume", 84);
+		fallthrough;
 	default:
 		return qcom_snd_wcd_jack_setup(rtd, &data->jack, &data->jack_setup);
 	}
@@ -296,6 +306,7 @@ static int __sm8250_snd_startup(struct snd_pcm_substream *substream)
 	struct snd_soc_dai *cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
 	struct snd_soc_dai *codec_dai = snd_soc_rtd_to_codec(rtd, 0);
 	struct sm8250_snd_data *data = snd_soc_card_get_drvdata(rtd->card);
+	int ret;
 
 	switch (cpu_dai->id) {
 	case PRIMARY_MI2S_TX:
@@ -342,6 +353,19 @@ static int __sm8250_snd_startup(struct snd_pcm_substream *substream)
 			MI2S_BCLK_RATE, SNDRV_PCM_STREAM_PLAYBACK);
 		snd_soc_dai_set_fmt(cpu_dai, fmt);
 		snd_soc_dai_set_fmt(codec_dai, codec_dai_fmt);
+		break;
+	case SENARY_MI2S_RX:
+		/* Motorola edge 2021: the AW882xx speaker on the LPASS I2S2 pads */
+		codec_dai_fmt |= SND_SOC_DAIFMT_NB_NF | SND_SOC_DAIFMT_I2S;
+		ret = snd_soc_dai_set_sysclk(cpu_dai,
+			Q6AFE_LPASS_CLK_ID_SEN_MI2S_IBIT,
+			MI2S_BCLK_RATE, SNDRV_PCM_STREAM_PLAYBACK);
+		if (!ret)
+			ret = snd_soc_dai_set_fmt(cpu_dai, fmt);
+		if (!ret)
+			ret = snd_soc_dai_set_fmt(codec_dai, codec_dai_fmt);
+		if (ret)
+			return ret;
 		break;
 	case LPI_MI2S_RX_0:
 		codec_dai_fmt |= SND_SOC_DAIFMT_NB_NF | SND_SOC_DAIFMT_I2S;
@@ -580,6 +604,9 @@ static void sm8250_snd_shutdown(struct snd_pcm_substream *substream)
 	case QUINARY_MI2S_RX:
 		clk_id = Q6AFE_LPASS_CLK_ID_QUI_MI2S_IBIT;
 		break;
+	case SENARY_MI2S_RX:
+		clk_id = Q6AFE_LPASS_CLK_ID_SEN_MI2S_IBIT;
+		break;
 	case LPI_MI2S_RX_0:
 		clk_id = Q6AFE_LPASS_CLK_ID_INT0_MI2S_IBIT;
 		break;
@@ -634,9 +661,17 @@ static int sm8250_fe_startup(struct snd_pcm_substream *substream)
 	struct snd_soc_pcm_runtime *rtd = snd_soc_substream_to_rtd(substream);
 	struct snd_pcm_runtime *runtime = substream->runtime;
 	struct sm8250_snd_data *data = snd_soc_card_get_drvdata(rtd->card);
+	const struct snd_soc_pcm_stream *cpu_stream =
+		snd_soc_dai_get_pcm_stream(snd_soc_rtd_to_cpu(rtd, 0),
+					   substream->stream);
 
+	/*
+	 * Only front ends that carry samples: a voice call's (q6voice) moves
+	 * none and offers 8 kHz alone, and pinned to 32 kHz it cannot open.
+	 */
 	if (data->is_barbet &&
-	    substream->stream == SNDRV_PCM_STREAM_CAPTURE) {
+	    substream->stream == SNDRV_PCM_STREAM_CAPTURE &&
+	    cpu_stream->rate_max >= 32000) {
 		runtime->hw.rates = SNDRV_PCM_RATE_32000;
 		runtime->hw.rate_min = 32000;
 		runtime->hw.rate_max = 32000;
@@ -707,13 +742,13 @@ static int sm8250_platform_probe(struct platform_device *pdev)
 	struct device *dev = &pdev->dev;
 	int ret;
 
-	card = devm_kzalloc(dev, sizeof(*card), GFP_KERNEL);
+	card = devm_kzalloc_obj(dev, *card);
 	if (!card)
 		return -ENOMEM;
 
 	card->owner = THIS_MODULE;
 	/* Allocate the private data */
-	data = devm_kzalloc(dev, sizeof(*data), GFP_KERNEL);
+	data = devm_kzalloc_obj(dev, *data);
 	if (!data)
 		return -ENOMEM;
 
@@ -752,8 +787,11 @@ static int sm8250_platform_probe(struct platform_device *pdev)
 
 static const struct of_device_id snd_sm8250_dt_match[] = {
 	{ .compatible = "google,barbet-sndcard", .data = "sm7250" },
+	{ .compatible = "motorola,berlna-sndcard", .data = "sm7325" },
 	{ .compatible = "fairphone,fp4-sndcard", .data = "sm7225" },
 	{ .compatible = "fairphone,fp5-sndcard", .data = "qcm6490" },
+	{ .compatible = "motorola,dubai-sndcard", .data = "sm7325" },
+	{ .compatible = "nothing,spacewar-sndcard", .data = "sm7325" },
 	{ .compatible = "qcom,qrb2210-sndcard", .data = "qcm2290" },
 	{ .compatible = "qcom,qrb4210-rb2-sndcard", .data = "sm4250" },
 	{ .compatible = "qcom,qrb5165-rb5-sndcard", .data = "sm8250" },

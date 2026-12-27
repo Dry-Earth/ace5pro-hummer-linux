@@ -256,6 +256,8 @@ config HP_ILO
 config QCOM_COINCELL
 	tristate "Qualcomm coincell charger support"
 	depends on MFD_SPMI_PMIC || COMPILE_TEST
+	depends on SPMI
+	select REGMAP_SPMI
 	help
 	  This driver supports the coincell block found inside of
 	  Qualcomm PMICs.  The coincell charger provides a means to
@@ -568,6 +570,19 @@ config MCHP_LAN966X_PCI
 	    - lan966x-miim (MDIO_MSCC_MIIM)
 	    - lan966x-switch (LAN966X_SWITCH)
 
+config TC9564_PCI
+	tristate "Toshiba TC9564 PCI function support"
+	depends on PCI_DYNAMIC_OF_NODES
+	depends on PCI_QUIRKS
+	default m
+	help
+	  This enables support for two PCI functions implemented by the
+	  embedded PCIe endpoint in the Toshiba TC9564 SoC.  A platform
+	  driver uses a pci-ep-bus node in devicetree to provide MMIO
+	  access to other SoC devices through PCI function BARs.  A PCI
+	  quirk causes the ranges property in the endpoint's devicetree
+	  node to be updated dynamically.
+
 source "drivers/misc/c2port/Kconfig"
 source "drivers/misc/eeprom/Kconfig"
 source "drivers/misc/cb710/Kconfig"
@@ -605,11 +620,11 @@ config TEE_FP
 	  this is not a complete fingerprint HAL.
 
 config FPC_QSEE
-	tristate "FPC1020 QSEECOM fingerprint platform control"
+	tristate "FPC1020/FPC1264 QSEECOM fingerprint platform control"
 	depends on OF && GPIOLIB && REGULATOR
-	depends on QCOM_SCM
+	select QCOM_MDT_LOADER
 	help
-	  Load and drive an FPC1020 trusted application through QSEECOM, as
+	  Load and drive an FPC trusted application through QSEECOM, as
 	  /dev/fpc_qsee, for sensors whose SPI bus belongs to the secure
 	  world. Biometric commands and templates stay in the secure world;
 	  the user-facing interface is libfprint/fprintd.

@@ -306,7 +306,7 @@ static int venus_add_video_core(struct venus_core *core, const char *node_name,
 	if (!node_name)
 		return 0;
 
-	enp = of_find_node_by_name(dev->of_node, node_name);
+	enp = of_get_child_by_name(dev->of_node, node_name);
 	if (enp) {
 		of_node_put(enp);
 		return 0;
@@ -327,6 +327,24 @@ static int venus_add_video_core(struct venus_core *core, const char *node_name,
 	return ret;
 }
 
+/*
+ * Firmware older than enc_min_fw needs secure buffers to encode, which the
+ * driver doesn't provide: the hardware faults on the first frame. Such
+ * firmware gets no encoder.
+ */
+static const char *venus_enc_nodename(struct venus_core *core)
+{
+	const struct firmware_version *req = core->res->enc_min_fw;
+
+	if (req && !is_fw_rev_or_newer(core, req->major, req->minor, req->rev)) {
+		dev_info(core->dev, "no encoder before firmware v%d.%d.%d\n",
+			 req->major, req->minor, req->rev);
+		return NULL;
+	}
+
+	return core->res->enc_nodename;
+}
+
 static int venus_add_dynamic_nodes(struct venus_core *core)
 {
 	struct device *dev = core->dev;
@@ -342,7 +360,7 @@ static int venus_add_dynamic_nodes(struct venus_core *core)
 	if (ret)
 		goto err;
 
-	ret = venus_add_video_core(core, core->res->enc_nodename, "venus-encoder");
+	ret = venus_add_video_core(core, venus_enc_nodename(core), "venus-encoder");
 	if (ret)
 		goto err;
 
@@ -394,7 +412,7 @@ static int venus_reserve_iova_region(struct device *dev, struct dma_iova_state *
 	unsigned int count = 0;
 	int ret = -ENOMEM;
 
-	state = devm_kcalloc(dev, BITS_PER_TYPE(dma_addr_t) + 1, sizeof(*state), GFP_KERNEL);
+	state = devm_kzalloc_objs(dev, *state, BITS_PER_TYPE(dma_addr_t) + 1);
 	if (!state)
 		return ret;
 
@@ -434,7 +452,7 @@ static int venus_probe(struct platform_device *pdev)
 	struct venus_core *core;
 	int ret;
 
-	core = devm_kzalloc(dev, sizeof(*core), GFP_KERNEL);
+	core = devm_kzalloc_obj(dev, *core);
 	if (!core)
 		return -ENOMEM;
 
@@ -1055,6 +1073,24 @@ static const struct venus_resources sc7180_res = {
 	.enc_nodename = "video-encoder",
 };
 
+static const struct bw_tbl qcm2290_bw_table_dec[] = {
+	{ 352800, 597000, 0, 746000, 0 }, /* 1080p@30 + 720p@30 */
+	{ 244800, 413000, 0, 516000, 0 }, /* 1080p@30 */
+	{ 216000, 364000, 0, 454000, 0 }, /* 720p@60  */
+	{ 108000, 182000, 0, 227000, 0 }, /* 720p@30  */
+};
+
+static const struct bw_tbl qcm2290_bw_table_enc[] = {
+	{ 352800, 396000, 0, 0, 0 }, /* 1080p@30 + 720p@30 */
+	{ 244800, 275000, 0, 0, 0 }, /* 1080p@30 */
+	{ 216000, 242000, 0, 0, 0 }, /* 720p@60  */
+	{ 108000, 121000, 0, 0, 0 }, /* 720p@30  */
+};
+
+static const struct firmware_version min_fw = {
+	.major = 6, .minor = 0, .rev = 55,
+};
+
 #if (!IS_ENABLED(CONFIG_VIDEO_QCOM_IRIS))
 static const struct freq_tbl sm8250_freq_table[] = {
 	{ 0, 444000000 },
@@ -1178,25 +1214,6 @@ static const struct venus_resources sc7280_res = {
 	.dec_nodename = "video-decoder",
 	.enc_nodename = "video-encoder",
 };
-#endif
-
-static const struct bw_tbl qcm2290_bw_table_dec[] = {
-	{ 352800, 597000, 0, 746000, 0 }, /* 1080p@30 + 720p@30 */
-	{ 244800, 413000, 0, 516000, 0 }, /* 1080p@30 */
-	{ 216000, 364000, 0, 454000, 0 }, /* 720p@60  */
-	{ 108000, 182000, 0, 227000, 0 }, /* 720p@30  */
-};
-
-static const struct bw_tbl qcm2290_bw_table_enc[] = {
-	{ 352800, 396000, 0, 0, 0 }, /* 1080p@30 + 720p@30 */
-	{ 244800, 275000, 0, 0, 0 }, /* 1080p@30 */
-	{ 216000, 242000, 0, 0, 0 }, /* 720p@60  */
-	{ 108000, 121000, 0, 0, 0 }, /* 720p@30  */
-};
-
-static const struct firmware_version min_fw = {
-	.major = 6, .minor = 0, .rev = 55,
-};
 
 static const struct venus_resources qcm2290_res = {
 	.bw_tbl_dec = qcm2290_bw_table_dec,
@@ -1229,17 +1246,64 @@ static const struct venus_resources qcm2290_res = {
 	.enc_nodename = "video-encoder",
 	.min_fw = &min_fw,
 };
+#endif
+
+/*
+ * SM6225 has the same AR50_LITE core. Its phones ship only OEM-signed
+ * firmware of their own, older than QCM2290's minimum: the Moto G42's
+ * VIDEO.VE.6.0-00051. That firmware decodes, but encodes only with secure
+ * buffers, so the encoder needs QCM2290's minimum.
+ */
+static const struct firmware_version sm6225_min_fw = {
+	.major = 6, .minor = 0, .rev = 51,
+};
+
+static const struct venus_resources sm6225_res = {
+	.bw_tbl_dec = qcm2290_bw_table_dec,
+	.bw_tbl_dec_size = ARRAY_SIZE(qcm2290_bw_table_dec),
+	.bw_tbl_enc = qcm2290_bw_table_enc,
+	.bw_tbl_enc_size = ARRAY_SIZE(qcm2290_bw_table_enc),
+	.clks = { "core", "iface", "bus", "throttle" },
+	.clks_num = 4,
+	.vcodec0_clks = { "vcodec0_core", "vcodec0_bus" },
+	.vcodec_clks_num = 2,
+	.vcodec_pmdomains = (const char *[]) { "venus", "vcodec0" },
+	.vcodec_pmdomains_num = 2,
+	.opp_pmdomain = (const char *[]) { "cx" },
+	.opp_pmdomain_num = 1,
+	.vcodec_num = 1,
+	.hfi_version = HFI_VERSION_4XX,
+	.vpu_version = VPU_VERSION_AR50_LITE,
+	.max_load = 352800,
+	.num_vpp_pipes = 1,
+	.vmem_id = VIDC_RESOURCE_NONE,
+	.vmem_size = 0,
+	.vmem_addr = 0,
+	.cp_start = 0,
+	.cp_size = 0x70800000,
+	.cp_nonpixel_start = 0x1000000,
+	.cp_nonpixel_size = 0x24800000,
+	.dma_mask = 0xe0000000 - 1,
+	.fwname = "qcom/venus-6.0/venus.mbn",
+	.dec_nodename = "video-decoder",
+	.enc_nodename = "video-encoder",
+	.min_fw = &sm6225_min_fw,
+	.enc_min_fw = &min_fw,
+};
 
 static const struct of_device_id venus_dt_match[] = {
 	{ .compatible = "qcom,msm8916-venus", .data = &msm8916_res, },
 	{ .compatible = "qcom,msm8939-venus", .data = &msm8939_res, },
 	{ .compatible = "qcom,msm8996-venus", .data = &msm8996_res, },
 	{ .compatible = "qcom,msm8998-venus", .data = &msm8998_res, },
+#if (!IS_ENABLED(CONFIG_VIDEO_QCOM_IRIS))
 	{ .compatible = "qcom,qcm2290-venus", .data = &qcm2290_res, },
+#endif
 	{ .compatible = "qcom,sc7180-venus", .data = &sc7180_res, },
 	{ .compatible = "qcom,sdm660-venus", .data = &sdm660_res, },
 	{ .compatible = "qcom,sdm845-venus", .data = &sdm845_res, },
 	{ .compatible = "qcom,sdm845-venus-v2", .data = &sdm845_res_v2, },
+	{ .compatible = "qcom,sm6225-venus", .data = &sm6225_res, },
 #if (!IS_ENABLED(CONFIG_VIDEO_QCOM_IRIS))
 	{ .compatible = "qcom,sc7280-venus", .data = &sc7280_res, },
 	{ .compatible = "qcom,sm8250-venus", .data = &sm8250_res, },

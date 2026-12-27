@@ -17,7 +17,26 @@
 struct device;
 struct regmap;
 struct sdw_slave;
+struct sdca_class_drv;
 struct sdca_function_data;
+struct snd_soc_jack;
+
+/**
+ * struct sdca_class_ops - optional codec-provided class callbacks
+ * @populate_function: fill @function (entities, clusters, init_table, ...)
+ *           from static tables in place of sdca_parse_function() on
+ *           DT/non-DisCo platforms.  Called once per SDCA function with
+ *           @dev pointing at that function's device.  Pure data source;
+ *           performs no bus I/O.  Return 0 on success or a negative errno.
+ * @set_jack: optional hook called after sdca_jack_set_jack() attaches or
+ *           detaches an ASoC jack on a function component.
+ */
+struct sdca_class_ops {
+	int (*populate_function)(struct device *dev,
+				 struct sdca_function_data *function);
+	int (*set_jack)(struct sdca_class_drv *drv,
+			struct snd_soc_jack *jack);
+};
 
 struct sdca_class_drv {
 	struct device *dev;
@@ -26,11 +45,19 @@ struct sdca_class_drv {
 
 	struct sdca_interrupt_info *irq_info;
 
+	const struct sdca_class_ops *ops;
+
 	struct mutex regmap_lock;
 	/* Serialise function initialisations */
 	struct mutex init_lock;
 	struct work_struct boot_work;
 };
+
+/* Library helpers used by codec-specific SDCA SoundWire drivers. */
+int sdca_class_probe(struct sdw_slave *sdw,
+		     struct sdca_class_drv *drv,
+		     const struct sdca_class_ops *ops);
+void sdca_class_remove(struct sdca_class_drv *drv);
 
 /*
  * PM helpers.  Codec drivers embed sdca_class_drv in their own priv,

@@ -21,6 +21,7 @@
 #include <linux/spinlock.h>
 #include <linux/string.h>
 #include <linux/uaccess.h>
+#include <linux/unaligned.h>
 #include <linux/wait.h>
 #include <uapi/linux/qcom_qseecom.h>
 
@@ -50,7 +51,11 @@ struct qcom_qseecom_file {
 	/* Protects listener registration state for this file */
 	struct mutex lock;
 	struct qcom_qseecom_listener *listener;
+	u32 app_id;	/* application this file loaded, 0 if none */
+	bool loading;	/* a LOAD is in progress, outside the lock */
 };
+
+#define QSEECOM_MAX_IMAGE	SZ_16M
 
 static struct qcom_tzmem_pool *qseecom_pool;
 static DEFINE_MUTEX(qseecom_listeners_lock);
@@ -158,29 +163,54 @@ static int qseecom_app_release(struct inode *inode, struct file *file)
 	struct qcom_qseecom_file *priv = file->private_data;
 	struct qcom_qseecom_listener *l;
 	unsigned long flags;
+	int ret;
 
 	if (!priv)
 		return 0;
 
+	/*
+	 * Close the listener first: a request waiting for it holds the SCM
+	 * send lock, which the application shutdown below needs too.
+	 */
 	l = priv->listener;
 	if (l) {
-		mutex_lock(&qseecom_listeners_lock);
-		list_del_init(&l->node);
-		mutex_unlock(&qseecom_listeners_lock);
-
 		spin_lock_irqsave(&l->lock, flags);
 		l->closing = true;
 		spin_unlock_irqrestore(&l->lock, flags);
 
 		wake_up_interruptible_all(&l->req_wq);
 		wake_up_all(&l->rsp_wq);
+	}
+
+	if (priv->app_id)
+		qcom_scm_qseecom_app_shutdown(priv->app_id);
+
+	if (l) {
 
 		/*
 		 * Serialized against in-flight app_send transactions in
 		 * qcom_scm, so TZ has completed using l->buf before we drop
-		 * our reference.
+		 * our reference. The id stays in the list, closing, until the
+		 * secure world has let go of it: a new listener cannot take
+		 * the id while a request may still name the old one.
 		 */
-		qcom_scm_qseecom_listener_unregister(l->id);
+		ret = qcom_scm_qseecom_listener_unregister(l->id);
+		if (ret) {
+			/*
+			 * The secure world may still own the buffer and the id:
+			 * keep both, closing, rather than free or reuse them, and
+			 * keep the module, whose registry holds them, loaded.
+			 */
+			pr_err("qseecom: listener %u not unregistered (%d), kept\n",
+			       l->id, ret);
+			__module_get(THIS_MODULE);
+			kfree(priv);
+			return 0;
+		}
+
+		mutex_lock(&qseecom_listeners_lock);
+		list_del_init(&l->node);
+		mutex_unlock(&qseecom_listeners_lock);
 		kref_put(&l->refcount, qseecom_listener_free);
 	}
 
@@ -260,6 +290,118 @@ out:
 	return ret;
 }
 
+static long qseecom_ioc_load(struct qcom_qseecom_file *priv,
+			     void __user *argp)
+{
+	struct qcom_qseecom_load load;
+	void *img;
+	int ret;
+
+	if (copy_from_user(&load, argp, sizeof(load)))
+		return -EFAULT;
+	if (load.reserved || !load.img_len || load.img_len > QSEECOM_MAX_IMAGE ||
+	    load.mdt_len > load.img_len)
+		return -EINVAL;
+
+	img = kvmalloc(load.img_len, GFP_KERNEL);
+	if (!img)
+		return -ENOMEM;
+	if (copy_from_user(img, u64_to_user_ptr(load.img_ptr), load.img_len)) {
+		kvfree(img);
+		return -EFAULT;
+	}
+
+	mutex_lock(&priv->lock);
+	if (priv->app_id || priv->loading) {
+		mutex_unlock(&priv->lock);
+		kvfree(img);
+		return -EBUSY;
+	}
+	priv->loading = true;
+	mutex_unlock(&priv->lock);
+
+	/*
+	 * Not under priv->lock: the application may call a listener this
+	 * same file serves while it starts, and the listener's wait and
+	 * reply take that lock.
+	 */
+	ret = qcom_scm_qseecom_app_start(img, load.mdt_len, load.img_len,
+					 &load.app_id,
+					 qseecom_dispatch_listener, NULL);
+
+	mutex_lock(&priv->lock);
+	priv->loading = false;
+	if (!ret) {
+		priv->app_id = load.app_id;
+		if (copy_to_user(argp, &load, sizeof(load)))
+			ret = -EFAULT;
+	}
+	mutex_unlock(&priv->lock);
+	kvfree(img);
+	return ret;
+}
+
+static long qseecom_ioc_send_data(void __user *argp)
+{
+	struct qcom_qseecom_send_data sd;
+	size_t req_aligned, rsp_aligned, total;
+	void *buf, *rsp, *data;
+	phys_addr_t data_phys;
+	int ret;
+
+	if (copy_from_user(&sd, argp, sizeof(sd)))
+		return -EFAULT;
+	if (sd.send.reserved || !sd.send.app_id || sd.send.req_len < sizeof(u32) ||
+	    !sd.send.rsp_len || !sd.data_len)
+		return -EINVAL;
+	if (sd.send.req_len > QCOM_QSEECOM_MAX_SEND_BUF ||
+	    sd.send.rsp_len > QCOM_QSEECOM_MAX_SEND_BUF ||
+	    sd.data_len > QCOM_QSEECOM_MAX_SEND_BUF ||
+	    sd.data_offset > sd.send.req_len - sizeof(u32))
+		return -EINVAL;
+
+	req_aligned = ALIGN(sd.send.req_len, 64);
+	rsp_aligned = ALIGN(sd.send.rsp_len, 64);
+	total = req_aligned + rsp_aligned;
+	buf = qcom_tzmem_alloc(qseecom_pool, total, GFP_KERNEL);
+	if (!buf)
+		return -ENOMEM;
+	data = qcom_tzmem_alloc(qseecom_pool, sd.data_len, GFP_KERNEL);
+	if (!data) {
+		qcom_tzmem_free(buf);
+		return -ENOMEM;
+	}
+	memset(buf, 0, total);
+	rsp = buf + req_aligned;
+
+	data_phys = qcom_tzmem_to_phys(data);
+	if (data_phys > U32_MAX) {
+		ret = -ENOMEM;
+		goto out;
+	}
+	if (copy_from_user(buf, u64_to_user_ptr(sd.send.req_ptr), sd.send.req_len) ||
+	    copy_from_user(data, u64_to_user_ptr(sd.data_ptr), sd.data_len)) {
+		ret = -EFAULT;
+		goto out;
+	}
+	put_unaligned_le32((u32)data_phys, buf + sd.data_offset);
+
+	ret = qcom_scm_qseecom_app_send_cb(sd.send.app_id, buf, sd.send.req_len,
+					   rsp, sd.send.rsp_len,
+					   qseecom_dispatch_listener, NULL);
+	if (!ret && (copy_to_user(u64_to_user_ptr(sd.send.rsp_ptr), rsp,
+				  sd.send.rsp_len) ||
+		     copy_to_user(u64_to_user_ptr(sd.data_ptr), data, sd.data_len)))
+		ret = -EFAULT;
+
+out:
+	memzero_explicit(data, sd.data_len);
+	qcom_tzmem_free(data);
+	memzero_explicit(buf, total);
+	qcom_tzmem_free(buf);
+	return ret;
+}
+
 static long qseecom_ioc_register_listener(struct qcom_qseecom_file *priv,
 					  void __user *argp)
 {
@@ -318,6 +460,11 @@ static long qseecom_ioc_register_listener(struct qcom_qseecom_file *priv,
 	init_waitqueue_head(&l->rsp_wq);
 	INIT_LIST_HEAD(&l->node);
 
+	/*
+	 * Publish the listener before the secure world knows it, so a request
+	 * for it can never miss it; the secure world asks for no listener
+	 * before its registration, and a failed one is taken back.
+	 */
 	mutex_lock(&qseecom_listeners_lock);
 	list_for_each_entry(iter, &qseecom_listeners, node) {
 		if (iter->id == reg.listener_id) {
@@ -327,17 +474,23 @@ static long qseecom_ioc_register_listener(struct qcom_qseecom_file *priv,
 			return -EEXIST;
 		}
 	}
+	list_add_tail(&l->node, &qseecom_listeners);
+	mutex_unlock(&qseecom_listeners_lock);
 
+	/*
+	 * Outside the list lock: an application call holds the SCM's send
+	 * lock while it looks listeners up, and registering takes that lock.
+	 */
 	ret = qcom_scm_qseecom_listener_register(l->id, l->buf, l->alloc_size);
+
 	if (ret) {
+		mutex_lock(&qseecom_listeners_lock);
+		list_del_init(&l->node);
 		mutex_unlock(&qseecom_listeners_lock);
 		kref_put(&l->refcount, qseecom_listener_free);
 		mutex_unlock(&priv->lock);
 		return ret;
 	}
-
-	list_add_tail(&l->node, &qseecom_listeners);
-	mutex_unlock(&qseecom_listeners_lock);
 
 	priv->listener = l;
 	mutex_unlock(&priv->lock);
@@ -465,6 +618,10 @@ static long qseecom_app_ioctl(struct file *file, unsigned int cmd,
 		return qseecom_ioc_listener_wait(priv, argp);
 	case QCOM_QSEECOM_IOC_LISTENER_REPLY:
 		return qseecom_ioc_listener_reply(priv, argp);
+	case QCOM_QSEECOM_IOC_LOAD:
+		return qseecom_ioc_load(priv, argp);
+	case QCOM_QSEECOM_IOC_SEND_DATA:
+		return qseecom_ioc_send_data(argp);
 	default:
 		return -ENOTTY;
 	}
@@ -510,6 +667,8 @@ static void qcom_qseecom_app_remove(struct platform_device *pdev)
 static struct platform_driver qcom_qseecom_app_driver = {
 	.driver = {
 		.name	= "qcom_qseecom_app",
+		/* Open files and transactions use the device's memory pool. */
+		.suppress_bind_attrs = true,
 	},
 	.probe	= qcom_qseecom_app_probe,
 	.remove	= qcom_qseecom_app_remove,

@@ -22,6 +22,8 @@
  * @WWAN_PORT_NMEA: embedded GNSS receiver with NMEA output
  * @WWAN_PORT_SIT: Control protocol for Samsung Shannon modems
  * @WWAN_PORT_RFS: Remote file system of Samsung Shannon modems
+ * @WWAN_PORT_SAHARA: Qualcomm modem boot image transfer
+ * @WWAN_PORT_SAHARA_EFS: Qualcomm flashless modem EFS synchronization
  *
  * @WWAN_PORT_MAX: Highest supported port types
  * @WWAN_PORT_UNKNOWN: Special value to indicate an unknown port type
@@ -40,6 +42,8 @@ enum wwan_port_type {
 	WWAN_PORT_NMEA,
 	WWAN_PORT_SIT,
 	WWAN_PORT_RFS,
+	WWAN_PORT_SAHARA,
+	WWAN_PORT_SAHARA_EFS,
 
 	/* Add new port types above this line */
 
@@ -61,6 +65,14 @@ struct wwan_port;
  * @tx_blocking: Optional blocking routine that sends WWAN port protocol data
  *               to the device.
  * @tx_poll: Optional routine that sets additional TX poll flags.
+ * @dtr_rts: Optional routine that updates the modem control lines to match
+ *           @mdmbits, the TIOCM_* output bits (DTR, RTS, OUT1, OUT2, LOOP)
+ *           currently set for the port. Called when the port is first opened
+ *           and ->start() has succeeded, on last close if HUPCL is set, when
+ *           the port is removed while still open, and when TIOCMSET, TIOCMBIS
+ *           or TIOCMBIC changes DTR or RTS. Only called for WWAN_PORT_AT ports,
+ *           as only the AT (DUN) port carries the modem's virtual RS-232
+ *           control signals.
  *
  * The wwan_port_ops structure contains a list of low-level operations
  * that control a WWAN port device. All functions are mandatory unless specified.
@@ -74,6 +86,7 @@ struct wwan_port_ops {
 	int (*tx_blocking)(struct wwan_port *port, struct sk_buff *skb);
 	__poll_t (*tx_poll)(struct wwan_port *port, struct file *filp,
 			    poll_table *wait);
+	void (*dtr_rts)(struct wwan_port *port, unsigned int mdmbits);
 };
 
 /** struct wwan_port_caps - The WWAN port capbilities

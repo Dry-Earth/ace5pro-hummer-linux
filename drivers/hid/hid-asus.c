@@ -51,6 +51,8 @@ MODULE_DESCRIPTION("Asus HID Keyboard and TouchPad");
 #define FEATURE_KBD_LED_REPORT_ID1 0x5d
 #define FEATURE_KBD_LED_REPORT_ID2 0x5e
 
+#define ROG_XGM_REPORT_SIZE 300
+
 #define ROG_ALLY_REPORT_SIZE 64
 #define ROG_ALLY_X_MIN_MCU 313
 #define ROG_ALLY_MIN_MCU 319
@@ -100,6 +102,21 @@ MODULE_DESCRIPTION("Asus HID Keyboard and TouchPad");
 #define QUIRK_ROG_ALLY_XPAD		BIT(13)
 #define QUIRK_HID_FN_LOCK		BIT(14)
 #define QUIRK_FILTER_CAMERA_COMPANION	BIT(15)
+/*
+ * Some ASUS I2C-HID keyboards (Zenbook A16 UX3607OA) ignore feature reports
+ * shorter than the declared report size; pad them out. Kept behind a quirk so
+ * ROG keyboards and the ROG Ally, whose MCU version check is a short report,
+ * keep their existing behaviour.
+ */
+#define QUIRK_PAD_FEATURE_REPORTS	BIT(16)
+/* Power on with Fn lock OFF so the multimedia keys are primary. */
+#define QUIRK_FN_LOCK_DEFAULT_OFF	BIT(17)
+
+/*
+ * The A16 keyboard controller gives four usable backlight steps and takes the
+ * level index (0-3) directly, not a PWM duty value.
+ */
+#define ASUS_KBD_BACKLIGHT_MAX		3
 
 #define I2C_KEYBOARD_QUIRKS			(QUIRK_FIX_NOTEBOOK_REPORT | \
 						 QUIRK_NO_INIT_REPORTS | \
@@ -137,11 +154,25 @@ struct asus_work_action {
 };
 
 struct asus_worker {
+	/*
+	 * cdev/own_cdev are used only when asus-wmi is unavailable (device-tree
+	 * boot). Upstream relies on asus-wmi to own the asus::kbd_backlight LED
+	 * and merely registers a listener; with no ACPI there is no asus-wmi,
+	 * so we register the LED ourselves and drive it over the HID feature
+	 * report.
+	 */
+	struct led_classdev cdev;
+	bool own_cdev;
 	struct hid_device *hdev;
 	struct work_struct work;
 	struct list_head actions;
 	spinlock_t lock;
 	bool removed;
+};
+
+struct asus_xgm_led {
+	struct led_classdev cdev;
+	struct hid_device *hdev;
 };
 
 struct asus_touchpad_info {
@@ -170,6 +201,7 @@ struct asus_drvdata {
 	unsigned long battery_next_query;
 	struct asus_hid_listener listener;
 	bool fn_lock;
+	struct asus_xgm_led *xgm_led;
 };
 
 static int asus_report_battery(struct asus_drvdata *, u8 *, int);
@@ -422,6 +454,44 @@ static int asus_kbd_fn_lock_set(struct asus_drvdata *drvdata, bool enabled)
 	return 0;
 }
 
+static ssize_t fn_lock_show(struct device *dev, struct device_attribute *attr,
+			    char *buf)
+{
+	struct hid_device *hdev = to_hid_device(dev);
+	struct asus_drvdata *drvdata = hid_get_drvdata(hdev);
+
+	return sysfs_emit(buf, "%u\n", drvdata->fn_lock);
+}
+
+static ssize_t fn_lock_store(struct device *dev, struct device_attribute *attr,
+			     const char *buf, size_t count)
+{
+	struct hid_device *hdev = to_hid_device(dev);
+	struct asus_drvdata *drvdata = hid_get_drvdata(hdev);
+	bool val;
+	int ret;
+
+	ret = kstrtobool(buf, &val);
+	if (ret)
+		return ret;
+
+	ret = asus_kbd_fn_lock_set(drvdata, val);
+	if (ret)
+		return ret;
+
+	return count;
+}
+static DEVICE_ATTR_RW(fn_lock);
+
+static struct attribute *asus_fn_lock_attrs[] = {
+	&dev_attr_fn_lock.attr,
+	NULL
+};
+
+static const struct attribute_group asus_fn_lock_attr_group = {
+	.attrs = asus_fn_lock_attrs,
+};
+
 static int asus_kbd_wmi_fan_send(struct asus_drvdata *drvdata, u8 *report_data,
 				 size_t report_size)
 {
@@ -465,11 +535,31 @@ static int asus_event(struct hid_device *hdev, struct hid_field *field,
 	if (usage->type == EV_KEY && value) {
 		switch (usage->code) {
 		case KEY_KBDILLUMUP:
-			return !asus_hid_event(ASUS_EV_BRTUP);
 		case KEY_KBDILLUMDOWN:
-			return !asus_hid_event(ASUS_EV_BRTDOWN);
-		case KEY_KBDILLUMTOGGLE:
-			return !asus_hid_event(ASUS_EV_BRTTOGGLE);
+		case KEY_KBDILLUMTOGGLE: {
+			enum asus_hid_event ev =
+				(usage->code == KEY_KBDILLUMUP) ? ASUS_EV_BRTUP :
+				(usage->code == KEY_KBDILLUMDOWN) ? ASUS_EV_BRTDOWN :
+				ASUS_EV_BRTTOGGLE;
+			int ev_ret = asus_hid_event(ev);
+
+			/*
+			 * asus-wmi took it: consume the key exactly as upstream
+			 * did, so it is not delivered to userspace as well.
+			 */
+			if (ev_ret != -ENODEV)
+				return !ev_ret;
+
+			/*
+			 * asus-wmi is unavailable (device-tree boot), so we own
+			 * asus::kbd_backlight and userspace owns the policy:
+			 * pass the key through and let whatever is bound to it
+			 * write the LED. Cycling the level here as well would
+			 * advance it TWICE per press and leave the LED class out
+			 * of step with the hardware.
+			 */
+			return 0;
+		}
 		case KEY_FN_ESC:
 			if (drvdata->quirks & QUIRK_HID_FN_LOCK) {
 				ret = asus_kbd_fn_lock_set(drvdata, !drvdata->fn_lock);
@@ -576,16 +666,45 @@ static int asus_raw_event(struct hid_device *hdev,
 
 static int asus_kbd_set_report(struct hid_device *hdev, const u8 *buf, size_t buf_size)
 {
-	u8 *dmabuf __free(kfree) = kmemdup(buf, buf_size, GFP_KERNEL);
+	struct asus_drvdata *drvdata = hid_get_drvdata(hdev);
+	struct hid_report *report;
+	size_t dma_size = buf_size;
+	int ret;
+
+	/*
+	 * Some ASUS I2C-HID keyboards (seen on the Zenbook A16 UX3607OA)
+	 * silently ignore feature reports shorter than the declared report
+	 * size: the command never lands and a following GET_REPORT returns
+	 * whatever the previous exchange left behind. Pad those commands out to
+	 * FEATURE_KBD_REPORT_SIZE so the device actually sees them.
+	 */
+	if ((drvdata->quirks & QUIRK_PAD_FEATURE_REPORTS) &&
+	    buf[0] == FEATURE_KBD_REPORT_ID && dma_size < FEATURE_KBD_REPORT_SIZE)
+		dma_size = FEATURE_KBD_REPORT_SIZE;
+
+	report = hdev->report_enum[HID_FEATURE_REPORT].report_id_hash[buf[0]];
+	if (report)
+		dma_size = min_t(size_t, dma_size, hid_report_len(report));
+	buf_size = min(buf_size, dma_size);
+
+	u8 *dmabuf __free(kfree) = kzalloc(dma_size, GFP_KERNEL);
 	if (!dmabuf)
 		return -ENOMEM;
+	memcpy(dmabuf, buf, buf_size);
+
+	/* The device may be runtime suspended, e.g. for a deferred backlight change */
+	ret = hid_hw_power(hdev, PM_HINT_FULLON);
+	if (ret < 0)
+		return ret;
 
 	/*
 	 * The report ID should be set from the incoming buffer due to LED and key
 	 * interfaces having different pages
 	 */
-	return hid_hw_raw_request(hdev, buf[0], dmabuf, buf_size, HID_FEATURE_REPORT,
-				  HID_REQ_SET_REPORT);
+	ret = hid_hw_raw_request(hdev, buf[0], dmabuf, dma_size, HID_FEATURE_REPORT,
+				 HID_REQ_SET_REPORT);
+	hid_hw_power(hdev, PM_HINT_NORMAL);
+	return ret;
 }
 
 static int asus_kbd_init(struct hid_device *hdev, u8 report_id)
@@ -808,7 +927,7 @@ static void asus_work(struct work_struct *work)
 
 static int asus_worker_create(struct hid_device *hdev, struct asus_drvdata *drvdata)
 {
-	drvdata->worker = devm_kzalloc(&hdev->dev, sizeof(struct asus_worker), GFP_KERNEL);
+	drvdata->worker = devm_kzalloc_obj(&hdev->dev, struct asus_worker);
 	if (!drvdata->worker)
 		return -ENOMEM;
 
@@ -855,6 +974,28 @@ static void asus_worker_stop(struct asus_worker *worker)
 	spin_unlock_irqrestore(&worker->lock, flags);
 
 	cancel_work_sync(&worker->work);
+}
+
+/*
+ * asus::kbd_backlight, registered by us only when asus-wmi is absent. Both
+ * ends go through the same queue upstream uses for the asus-wmi path, so the
+ * feature report is never sent from the caller's context.
+ */
+static void asus_kbd_backlight_cdev_set(struct led_classdev *led_cdev,
+					enum led_brightness brightness)
+{
+	struct asus_worker *worker = container_of(led_cdev, struct asus_worker, cdev);
+	struct asus_drvdata *drvdata = hid_get_drvdata(worker->hdev);
+
+	asus_kbd_backlight_set(&drvdata->listener, brightness);
+}
+
+static enum led_brightness asus_kbd_backlight_cdev_get(struct led_classdev *led_cdev)
+{
+	struct asus_worker *worker = container_of(led_cdev, struct asus_worker, cdev);
+	struct asus_drvdata *drvdata = hid_get_drvdata(worker->hdev);
+
+	return drvdata->kbd_backlight_brightness;
 }
 
 /*
@@ -995,6 +1136,40 @@ static int asus_kbd_register_leds(struct hid_device *hdev)
 
 	drvdata->listener.brightness_set = asus_kbd_backlight_set;
 	ret = asus_hid_register_listener(&drvdata->listener);
+	if (ret == -ENODEV) {
+		/*
+		 * asus-wmi is unavailable, which is the normal case on a
+		 * device-tree boot: there is no ACPI, so nothing ever creates
+		 * asus::kbd_backlight. Register the LED ourselves so userspace
+		 * still has something to drive.
+		 *
+		 * max_brightness is the level INDEX, not a PWM duty. The A16
+		 * controller quantises internally and gives four usable steps
+		 * from the index; feeding it a duty value collapses the upper
+		 * steps together.
+		 */
+		drvdata->worker->cdev.name = "asus::kbd_backlight";
+		drvdata->worker->cdev.max_brightness = ASUS_KBD_BACKLIGHT_MAX;
+		drvdata->worker->cdev.brightness_set = asus_kbd_backlight_cdev_set;
+		drvdata->worker->cdev.brightness_get = asus_kbd_backlight_cdev_get;
+
+		ret = devm_led_classdev_register(&hdev->dev, &drvdata->worker->cdev);
+		if (ret < 0) {
+			hid_err(hdev, "Unable to register asus::kbd_backlight: %d\n", ret);
+			drvdata->listener.brightness_set = NULL;
+			return ret;
+		}
+
+		drvdata->worker->own_cdev = true;
+		/*
+		 * The listener was never registered, and the remove paths use
+		 * brightness_set as the "did we register it" flag -- leaving it
+		 * set would unregister a listener that is not on the list.
+		 */
+		drvdata->listener.brightness_set = NULL;
+		hid_info(hdev, "registered asus::kbd_backlight (no asus-wmi)\n");
+		return 0;
+	}
 	if (ret < 0) {
 		hid_err(hdev, "Unable to register kbd brightness listener: %d\n", ret);
 		drvdata->listener.brightness_set = NULL;
@@ -1161,6 +1336,26 @@ static int asus_battery_probe(struct hid_device *hdev)
 	return ret;
 }
 
+static int asus_xgm_led_set(struct led_classdev *led_cdev, enum led_brightness value)
+{
+	const u8 buf[ROG_XGM_REPORT_SIZE] = {
+		FEATURE_KBD_LED_REPORT_ID2, 0xC5, (value) ? 0x50 : 0x00
+	};
+	struct asus_xgm_led *xgm = container_of(led_cdev, struct asus_xgm_led, cdev);
+	int ret;
+
+	ret = asus_kbd_set_report(xgm->hdev, buf, ROG_XGM_REPORT_SIZE);
+	if (ret < 0) {
+		hid_err(xgm->hdev, "Unable to set XG mobile led state: %d\n", ret);
+		return ret;
+	} else if (ret != ROG_XGM_REPORT_SIZE) {
+		hid_err(xgm->hdev, "Unexpected partial transfer to XG mobile: %d\n", ret);
+		return -EIO;
+	}
+
+	return 0;
+}
+
 static int asus_input_configured(struct hid_device *hdev, struct hid_input *hi)
 {
 	struct input_dev *input = hi->input;
@@ -1219,9 +1414,19 @@ static int asus_input_configured(struct hid_device *hdev, struct hid_input *hi)
 
 	drvdata->input = input;
 
-	if ((drvdata->quirks & QUIRK_HID_FN_LOCK) &&
-	    (asus_kbd_fn_lock_set(drvdata, true)))
-		hid_warn(hdev, "Error while setting FN lock to ON\n");
+	if (drvdata->quirks & QUIRK_HID_FN_LOCK) {
+		/*
+		 * QUIRK_FN_LOCK_DEFAULT_OFF leaves the multimedia/brightness
+		 * keys primary, which is what the XF86* bindings in a desktop
+		 * session expect. Fn+Esc still toggles it at runtime via
+		 * asus_event().
+		 */
+		bool on = !(drvdata->quirks & QUIRK_FN_LOCK_DEFAULT_OFF);
+
+		if (asus_kbd_fn_lock_set(drvdata, on))
+			hid_warn(hdev, "Error while setting FN lock to %s\n",
+				 on ? "ON" : "OFF");
+	}
 
 	return 0;
 }
@@ -1335,6 +1540,8 @@ static int asus_input_mapping(struct hid_device *hdev,
 		case 0xe2: /* Mute */
 		case 0xe9: /* Volume up */
 		case 0xea: /* Volume down */
+		case 0x6f: /* Display brightness increment */
+		case 0x70: /* Display brightness decrement */
 			return 0;
 		default:
 			/* Ignore dummy Consumer usages which make the
@@ -1384,6 +1591,71 @@ static int asus_start_multitouch(struct hid_device *hdev)
 	return 0;
 }
 
+/*
+ * Initialize the reports of the device.
+ *
+ * Failures are intentionally not fatal: asus_kbd_init() tolerates a wrong
+ * handshake until this is verified to work for all devices, so a failure
+ * is only reported and the initialization of the remaining reports is
+ * still attempted.
+ */
+static void asus_initialize_reports(struct hid_device *hdev)
+{
+	int ret;
+
+	for (int r = 0; r < ARRAY_SIZE(asus_report_id_init); r++) {
+		if (asus_has_report_id(hdev, asus_report_id_init[r])) {
+			ret = asus_kbd_init(hdev, asus_report_id_init[r]);
+			if (ret < 0)
+				hid_warn(hdev, "Failed to initialize 0x%x: %d.\n",
+					 asus_report_id_init[r], ret);
+		}
+	}
+}
+
+static int asus_xgm_init(struct hid_device *hdev, struct asus_drvdata *drvdata)
+{
+	const char *name;
+	int ret;
+
+	drvdata->xgm_led = devm_kzalloc_obj(&hdev->dev, *drvdata->xgm_led);
+	if (drvdata->xgm_led == NULL)
+		return -ENOMEM;
+
+	name = devm_kasprintf(&hdev->dev, GFP_KERNEL, "asus:xgm-%s:led",
+			      strlen(hdev->uniq) ? hdev->uniq : dev_name(&hdev->dev));
+
+	if (name == NULL) {
+		ret = -ENOMEM;
+		goto asus_xgm_init_err;
+	}
+
+	drvdata->xgm_led->hdev = hdev;
+	drvdata->xgm_led->cdev.name = name;
+	drvdata->xgm_led->cdev.brightness = 1;
+	drvdata->xgm_led->cdev.max_brightness = 1;
+	drvdata->xgm_led->cdev.brightness_set_blocking = asus_xgm_led_set;
+	drvdata->xgm_led->cdev.flags = LED_CORE_SUSPENDRESUME;
+
+	/* LED state is arbitrary on boot, set a default */
+	ret = asus_xgm_led_set(&drvdata->xgm_led->cdev, drvdata->xgm_led->cdev.brightness);
+	if (ret) {
+		hid_err(hdev, "Asus failed to set xgm led: %d\n", ret);
+		goto asus_xgm_init_err;
+	}
+
+	ret = devm_led_classdev_register(&hdev->dev, &drvdata->xgm_led->cdev);
+	if (ret) {
+		hid_err(hdev, "Asus failed to register xgm led: %d\n", ret);
+		goto asus_xgm_init_err;
+	}
+
+	return 0;
+asus_xgm_init_err:
+	drvdata->xgm_led = NULL;
+	return ret;
+}
+
 static int __maybe_unused asus_resume(struct hid_device *hdev)
 {
 	struct asus_drvdata *drvdata = hid_get_drvdata(hdev);
@@ -1393,7 +1665,8 @@ static int __maybe_unused asus_resume(struct hid_device *hdev)
 	 * in case of error do not fail: most models restore the backlight
 	 * automatically, and the error is non-fatal.
 	 */
-	if (drvdata->listener.brightness_set)
+	if (drvdata->listener.brightness_set ||
+	    (drvdata->worker && drvdata->worker->own_cdev))
 		asus_kbd_backlight_set(&drvdata->listener, drvdata->kbd_backlight_brightness);
 
 	return 0;
@@ -1402,6 +1675,9 @@ static int __maybe_unused asus_resume(struct hid_device *hdev)
 static int __maybe_unused asus_reset_resume(struct hid_device *hdev)
 {
 	struct asus_drvdata *drvdata = hid_get_drvdata(hdev);
+
+	if (!drvdata->tp)
+		asus_initialize_reports(hdev);
 
 	if (drvdata->tp)
 		return asus_start_multitouch(hdev);
@@ -1417,7 +1693,7 @@ static int asus_probe(struct hid_device *hdev, const struct hid_device_id *id)
 	bool is_vendor = false;
 	int ret;
 
-	drvdata = devm_kzalloc(&hdev->dev, sizeof(*drvdata), GFP_KERNEL);
+	drvdata = devm_kzalloc_obj(&hdev->dev, *drvdata);
 	if (drvdata == NULL)
 		return -ENOMEM;
 
@@ -1517,14 +1793,16 @@ static int asus_probe(struct hid_device *hdev, const struct hid_device_id *id)
 		return ret;
 	}
 
-	if (!drvdata->tp) {
-		for (int r = 0; r < ARRAY_SIZE(asus_report_id_init); r++) {
-			if (asus_has_report_id(hdev, asus_report_id_init[r])) {
-				ret = asus_kbd_init(hdev, asus_report_id_init[r]);
-				if (ret < 0)
-					hid_warn(hdev, "Failed to initialize 0x%x: %d.\n",
-						 asus_report_id_init[r], ret);
-			}
+	if (!drvdata->tp)
+		asus_initialize_reports(hdev);
+
+	if (asus_has_report_id(hdev, FEATURE_KBD_REPORT_ID) &&
+	    ((hdev->product == USB_DEVICE_ID_ASUSTEK_XGM_2022) ||
+	     (hdev->product == USB_DEVICE_ID_ASUSTEK_XGM_2023))) {
+		ret = asus_xgm_init(hdev, drvdata);
+		if (ret) {
+			hid_err(hdev, "Failed to initialize xg mobile: %d\n", ret);
+			goto err_stop_hw;
 		}
 	}
 
@@ -1533,6 +1811,12 @@ static int asus_probe(struct hid_device *hdev, const struct hid_device_id *id)
 	    (asus_has_report_id(hdev, FEATURE_KBD_REPORT_ID)) &&
 		(asus_kbd_register_leds(hdev)))
 		hid_warn(hdev, "Failed to initialize backlight.\n");
+
+	if (drvdata->quirks & QUIRK_HID_FN_LOCK) {
+		ret = devm_device_add_group(&hdev->dev, &asus_fn_lock_attr_group);
+		if (ret)
+			hid_warn(hdev, "Failed to create fn_lock sysfs attribute: %d\n", ret);
+	}
 
 	/*
 	 * For ROG keyboards, skip rename for consistency and ->input check as
@@ -1565,6 +1849,9 @@ err_stop_hw:
 	if (drvdata->listener.brightness_set)
 		asus_hid_unregister_listener(&drvdata->listener);
 
+	if (drvdata->xgm_led)
+		devm_led_classdev_unregister(&hdev->dev, &drvdata->xgm_led->cdev);
+
 	asus_worker_stop(drvdata->worker);
 	hid_hw_stop(hdev);
 	return ret;
@@ -1576,6 +1863,9 @@ static void asus_remove(struct hid_device *hdev)
 
 	if (drvdata->listener.brightness_set)
 		asus_hid_unregister_listener(&drvdata->listener);
+
+	if (drvdata->xgm_led)
+		devm_led_classdev_unregister(&hdev->dev, &drvdata->xgm_led->cdev);
 
 	asus_worker_stop(drvdata->worker);
 	hid_hw_stop(hdev);
@@ -1696,9 +1986,19 @@ static const __u8 *asus_report_fixup(struct hid_device *hdev, __u8 *rdesc,
 static const struct hid_device_id asus_devices[] = {
 	{ HID_I2C_DEVICE(USB_VENDOR_ID_ASUSTEK,
 		USB_DEVICE_ID_ASUSTEK_I2C_KEYBOARD), I2C_KEYBOARD_QUIRKS},
+	/*
+	 * Zenbook A16 (UX3607OA) and siblings. The device ID is upstream but
+	 * the feature set was not: this keyboard has a backlight at 0x5a, an
+	 * N-Key report descriptor that needs the count fixed up, and an Fn
+	 * lock. It also silently ignores feature reports shorter than the
+	 * declared report size, so they have to be padded.
+	 */
 	{ HID_I2C_DEVICE(USB_VENDOR_ID_ASUSTEK,
 		USB_DEVICE_ID_ASUSTEK_I2C_ZENBOOK_KEYBOARD),
-	  I2C_KEYBOARD_QUIRKS | QUIRK_FILTER_CAMERA_COMPANION },
+	  I2C_KEYBOARD_QUIRKS | QUIRK_FILTER_CAMERA_COMPANION |
+	  QUIRK_ROG_NKEY_KEYBOARD | QUIRK_USE_KBD_BACKLIGHT |
+	  QUIRK_HID_FN_LOCK | QUIRK_PAD_FEATURE_REPORTS |
+	  QUIRK_FN_LOCK_DEFAULT_OFF },
 	{ HID_I2C_DEVICE(USB_VENDOR_ID_ASUSTEK,
 		USB_DEVICE_ID_ASUSTEK_I2C_TOUCHPAD), I2C_TOUCHPAD_QUIRKS },
 	{ HID_USB_DEVICE(USB_VENDOR_ID_ASUSTEK,
@@ -1759,6 +2059,8 @@ static const struct hid_device_id asus_devices[] = {
 	  QUIRK_USE_KBD_BACKLIGHT | QUIRK_ROG_NKEY_KEYBOARD },
 	{ HID_DEVICE(BUS_USB, HID_GROUP_GENERIC,
 		USB_VENDOR_ID_ASUSTEK, USB_DEVICE_ID_ASUSTEK_T101HA_KEYBOARD) },
+	{ HID_DEVICE(BUS_USB, HID_GROUP_GENERIC,
+		USB_VENDOR_ID_ASUSTEK, USB_DEVICE_ID_ASUSTEK_T302CHI_KEYBOARD) },
 	{ }
 };
 MODULE_DEVICE_TABLE(hid, asus_devices);
@@ -1778,5 +2080,7 @@ static struct hid_driver asus_driver = {
 };
 module_hid_driver(asus_driver);
 
+#if IS_ENABLED(CONFIG_ASUS_WMI)
 MODULE_IMPORT_NS("ASUS_WMI");
+#endif
 MODULE_LICENSE("GPL");
