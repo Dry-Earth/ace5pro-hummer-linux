@@ -10,7 +10,7 @@
 - 主线内核通过内置 hummer 设备树（`fdt-handoff`）从 Android boot v4 分区启动。
 - BOE AA590 1264×2780 AMOLED 命令模式屏幕，DSC 1.2；标准内核 framebuffer console 直接输出到屏幕。
 - Synaptics S3910 TouchComm 触摸屏（SPI4，GENI SPI 已内置）。
-- USB 外设 gadget / configfs（ACM、ECM），WCD939x Type-C mux。
+- USB 外设 gadget / configfs：ACM 串口 + RNDIS USB 网卡（Windows 识别为 Remote NDIS，手机 `10.77.71.2/30`、电脑 `10.77.71.1`，可直接 SSH），兼容 ECM；WCD939x Type-C mux。
 - UFS host/PHY 与 inline crypto 已打通。
 - 指纹区域局部 HBM 提亮：指纹录入/解锁只点亮指纹区域，不亮整块屏幕。
 
