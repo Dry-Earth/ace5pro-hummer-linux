@@ -1,105 +1,121 @@
-# linux-perpetua
+# linux-perpetua for OnePlus Ace 5 Pro (`hummer`)
 
-Perpetua is mainline Linux for phones and tablets that ship with an Android
-bootloader. It follows the latest Linux release and carries what a small set
-of devices needs to run it: their device trees, the drivers of their
-components and the fixes they need. The goal is to keep these devices working
-on every new release with as little work per release as possible. Perpetua is
-part of the [Denial](https://github.com/denialwm) project.
+Mainline Linux 7.3 port for the **OnePlus Ace 5 Pro (PKR110, codename `hummer`,
+Qualcomm SM8750 "sun")**, running the Denial OS userspace on top of the stock
+Android GKI boot chain. This fork targets `hummer` only; the other devices in
+upstream linux-perpetua are not the focus of this tree.
 
-Each release has its own branch, `perpetua/v<version>`: the upstream tag
-`v<version>` with Perpetua's commits on top. The upstream README is
-[README](../README).
+The kernel is paired with
+[phonewave](https://github.com/Dry-Earth/phonewave) for the device services
+(camera, modem, audio, fingerprint, boot tail).
 
-## Devices
+## Implemented and verified on hardware
 
-| Codename     | Device                      | SoC                         |
-|--------------|-----------------------------|-----------------------------|
-| `aston`      | OnePlus 12R                 | Qualcomm SM8550             |
-| `barbet`     | Google Pixel 5a             | Qualcomm SM7250             |
-| `erhai`      | OnePlus Pad 3               | Qualcomm SM8750             |
-| `gts7xllite` | Samsung Galaxy Tab S7 FE 5G | Qualcomm SM7225             |
-| `iceland`    | OnePlus Pad 4               | Qualcomm Kaanapali (SM8850) |
-| `ivan`       | OnePlus Nord CE 2 5G        | MediaTek MT6877             |
-| `lavender`   | Xiaomi Redmi Note 7         | Qualcomm SDM660             |
-| `nx809j`     | Nubia RedMagic 11 Pro       | Qualcomm Kaanapali (SM8850) |
-| `oriole`     | Google Pixel 6              | Google Tensor (GS101)       |
-| `p3mini`     | DOOGEE T20 Mini             | Unisoc UMS9230              |
-| `pong`       | Nothing Phone (2)           | Qualcomm SM8475             |
-| `pudding`    | Xiaomi 17                   | Qualcomm Kaanapali (SM8850) |
-| `roadstr`    | Motorola Edge 70            | Qualcomm Eliza              |
-| `rtwo`       | Motorola Edge 40 Pro        | Qualcomm SM8550             |
-| `tb373fu`    | Lenovo Idea Tab Pro         | MediaTek MT6897             |
+### Boot, display and input
+- Boots mainline Linux with a built-in hummer device tree (`fdt-handoff`) from
+  the Android boot v4 partition.
+- BOE AA590 1264x2780 AMOLED command-mode panel with DSC 1.2; standard kernel
+  framebuffer console on the panel.
+- Synaptics S3910 TouchComm touchscreen on SPI4 (GENI SPI built in).
+- USB peripheral gadget / configfs (ACM, ECM), WCD939x Type-C mux.
+- UFS host/PHY and inline crypto bring-up.
+- Local fingerprint-area HBM dimming so enrollment/unlock does not light the
+  whole panel.
 
-Every device has its own build: its own kernel image, with its own device tree
-built in, and its own configuration. `devices/<codename>/` holds each device,
-and [devices/README](../devices/README) describes the layout.
+### Charging and power
+- Mainline `qcom_battmgr` with the OnePlus SM8750 PMIC GLINK layout.
+- SC8517 direct-charge path with conservative limits (6 A cap, cold taper,
+  software 8 A trip).
+- SPMI ADC5 Gen3, BCL and battery/thermal monitoring built in.
+
+### Cameras
+- Four cameras in the stock ID order:
+  - `0`: main — Sony IMX906, 4096x3072 10-bit
+  - `1`: front — Sony IMX471
+  - `2`: ultrawide — Sony IMX355
+  - `3`: macro — OmniVision OV02B10, exposed as `2.5` zoom
+- Dw9719/GT9772 VCM focus driver; rear flash/torch (`leds-qcom-flash`).
+- Software ISP pipeline: black level, linear-CCT AWB, stock-derived CCM/LSC,
+  stock `gamma152` 10-bit LUT, DNG tone look, ASF/ANR finish, lens distortion
+  correction and multi-frame merged photos.
+- Autofocus: fast closed-loop **phase-detection AF** using the main sensor's
+  embedded DT 0x30 4096x768 stream captured on RDI1 alongside the main RDI0
+  frame, with ROI/tap-to-focus; contrast AF remains as fallback.
+- Gyro-driven EIS v1 (crop/shift/roll) for main preview and video.
+- Dual-RDI capture support in `camss-csid-980` for the main camera.
+
+### Video
+- Qualcomm Iris VIDC hardware video encode/decode (H.264 recording verified;
+  HEVC/VP9/AV1 decoding supported by the driver).
+- EVA/CVP driver built in for the vision/video pipeline.
+
+### Audio
+- WCD939x SoundWire audio and SIA9177 speaker amplifier path.
+- Voice-call UCM profile and call audio routing.
+
+### Connectivity and location
+- Wi-Fi 7 `ath12k` (WCN7860, firmware from the private boot tail; 5 GHz
+  operation verified, EHT/MLO capabilities advertised).
+- Bluetooth HCI UART/QCA stack with BlueZ.
+- GNSS/GPS with XTRA assistance and fix verification.
+- NFC NXP NCI I2C driver.
+- IR blaster (`ir-spi`), SPMI haptics.
+
+### Fingerprint and NPU
+- JIIOV JV0307 optical fingerprint through `TEE_FP`/OP-TEE.
+- Hexagon NPU via FastRPC/QMI helpers and QNN (RIFE interpolation verified);
+  EVA/CVP driven through its mainline driver.
+
+### Kernel built-ins
+Camera, video, USB, charging, audio, connectivity and FastRPC/remoteproc
+drivers are built into the kernel image rather than loaded from the boot
+tail, so the camera stack, Iris/EVA video engines, SC8517 charger, NFC, BT,
+Wi-Fi, remoteproc/FastRPC, IPA/RMNET and SIPA are present from early boot.
+The remaining upstream modules (mostly unrelated subsystems) stay modular.
+
+## Layout
+
+- `devices/hummer/` — device config, DTS and device-specific build setup.
+- `devices/hummer/kernel.config` — hummer kernel config fragment.
+- `devices/hummer/README.md` — hardware notes and bring-up log.
+- `devices/hummer/boot/` — boot image helpers and boot tail inputs.
+- `.github/workflows/hummer.yml` — public kernel CI (builds Image, modules,
+  DTB and the release folder).
+
+Private device tuning (camera calibration tables) and stock vendor
+firmware/TA files are **not** in this repository; trusted builds inject them
+from a private source into the boot tail.
 
 ## Building
 
-Perpetua builds like any arm64 kernel, with LLVM or a GCC cross compiler
-([requirements](../Documentation/process/changes.rst)). For the OnePlus Pad 4:
-
 ```sh
-git clone -b perpetua/v7.3 https://github.com/denialwm/linux-perpetua.git
-cd linux-perpetua
-ARCH=arm64 LLVM=1 devices/config iceland ../build-iceland
-make ARCH=arm64 LLVM=1 O=../build-iceland Image modules
-make ARCH=arm64 LLVM=1 O=../build-iceland \
-     INSTALL_MOD_PATH="$PWD/../modules-iceland" modules_install
+git clone -b hummer https://github.com/Dry-Earth/ace5pro-hummer-linux.git
+cd ace5pro-hummer-linux
+ARCH=arm64 LLVM=1 devices/config hummer build-hummer
+make -j"$(nproc)" ARCH=arm64 LLVM=1 O=build-hummer \
+     LOCALVERSION=-devices1-hummer Image modules dtbs
 ```
 
-`devices/config` merges defconfig with the device's configuration fragments,
-and fails when Kconfig drops an option that one of them asks for. The kernel is
-`../build-iceland/arch/arm64/boot/Image`, with the device tree built in.
-
-## Booting
-
-Perpetua leaves the bootloader alone. It must be unlocked, and it keeps loading
-its own boot images and passing its own device tree. The kernel recognises that
-tree from the `/chosen/fdt-handoff` node of its built-in one, carries over what
-only the bootloader knows (the memory map, the firmware reservations, the
-ramdisk and the board addresses) and boots the built-in tree instead
-(`ARM64_FDT_HANDOFF`,
-[fdt-handoff.yaml](../Documentation/devicetree/bindings/arm/fdt-handoff.yaml)).
-On a running system, `/sys/firmware/devicetree/base/chosen/linux,fdt-handoff`
-shows that it did.
-
-The devices use the GKI boot chain of Android 13 and later: the boot partition
-holds the kernel and init_boot holds the ramdisk. `devices/boot/android-gki`
-writes either image from the device's stock one, keeping its header and AVB
-properties. It needs `avbtool` and `unpack_bootimg`:
-
-```sh
-devices/boot/android-gki boot stock/boot.img \
-    ../build-iceland/arch/arm64/boot/Image boot.img
-```
-
-Perpetua provides neither the ramdisk nor the root filesystem. Each device's
-configuration builds in what the ramdisk needs before the root filesystem is
-mounted; the modules go on the root filesystem.
+The kernel is `build-hummer/arch/arm64/boot/Image` with the hummer DTB built
+in. The release folder is produced by the GitHub Actions workflow
+(`hummer.yml`), which also packs the erofs boot tail.
 
 ## Flashing
 
-From fastboot, writing the boot image replaces the kernel of the active slot:
+Boot images are Android boot v4 images (96 MiB partition). The phone is
+normally kept on slot B with slot A as fallback:
 
 ```sh
-fastboot flash boot boot.img
+fastboot flash boot_b boot-hummer.img
+fastboot reboot
 ```
 
-Keep the stock `boot.img` and `init_boot.img`: the bootloader is untouched, so
-writing them back with fastboot brings the stock kernel back. Write one
-partition at a time. When the ramdisk changes too, write init_boot first and
-boot it with the stock kernel, then write boot. Never change the active slot,
-and never write vbmeta, dtbo, vendor_boot or any bootloader or firmware
-partition.
+`boot_b` is the Denial slot; never modify the bootloader, `vbmeta`, `dtbo`,
+`vendor_boot` or slot A's fallback images. An unlocked bootloader does not
+verify the boot partition, so no AVB footer is needed.
 
-## Adding a device
+## Credits
 
-A device is added in three steps: import only what this tree is missing for
-it, boot it as is, then fix only what that boot shows broken. Fixes from the
-device's own kernel are not imported because they exist there.
-[devices/README](../devices/README) summarises the procedure, and
-[the add-device skill](../.claude/skills/add-device/SKILL.md) describes it in
-full, with its checks. [CONTRIBUTING.md](CONTRIBUTING.md) says how to send a
-device as a pull request.
+Based on [linux-perpetua](https://github.com/denialwm/linux-perpetua), part of
+the Denial project. Upstream Linux kernel sources remain under their original
+licenses (see `COPYING`).
