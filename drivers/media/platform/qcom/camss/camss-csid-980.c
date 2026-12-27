@@ -23,6 +23,9 @@ MODULE_PARM_DESC(rdi_vc, "CSI virtual channel captured by RDI paths (debug)");
 static int rdi_dt_id = -1;
 module_param(rdi_dt_id, int, 0644);
 MODULE_PARM_DESC(rdi_dt_id, "RDI DT_ID override (-1 = derive from VC, debug)");
+static int rdi_vc1 = -1;
+module_param(rdi_vc1, int, 0644);
+MODULE_PARM_DESC(rdi_vc1, "CSI virtual channel for RDI1 (-1 = same as rdi_vc, debug)");
 
 /* Reset and Command Registers */
 #define CSID_RST_CFG				0xC
@@ -322,8 +325,10 @@ static void csid_configure_stream(struct csid_device *csid, u8 enable)
 
 	for (i = 0; i < MSM_CSID_MAX_SRC_STREAMS_980; i++) {
 		if (csid->phy.en_vc & BIT(i)) {
-			__csid_configure_rdi_stream(csid, enable, i, rdi_vc);
-			__csid_configure_rx_vc(csid, rdi_vc);
+			int vc = (i == 1 && rdi_vc1 >= 0) ? rdi_vc1 : rdi_vc;
+
+			__csid_configure_rdi_stream(csid, enable, i, vc);
+			__csid_configure_rx_vc(csid, vc);
 
 			for (k = 0; k < CAMSS_INIT_BUF_COUNT; k++) {
 				__csid_aup_update(csid, i);
