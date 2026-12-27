@@ -72,10 +72,10 @@ jobs:
           ccache --version
 
       - name: Restore ccache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: /home/runner/.cache/ccache
-          key: hummer-ccache-${{ github.sha }}
+          key: hummer-ccache-${{ github.sha }}-${{ github.run_id }}
           restore-keys: |
             hummer-ccache-
 
@@ -108,6 +108,13 @@ jobs:
           make -j"$(nproc)" ARCH=arm64 LLVM=1 O=build-hummer \
             LOCALVERSION=-devices1-hummer CC="ccache clang" \
             Image modules dtbs
+
+      - name: Save ccache
+        if: ${{ always() && !inputs.check-dts }}
+        uses: actions/cache/save@v4
+        with:
+          path: /home/runner/.cache/ccache
+          key: hummer-ccache-${{ github.sha }}-${{ github.run_id }}
 
       - name: Check the device registration
         if: ${{ !inputs.check-dts }}
