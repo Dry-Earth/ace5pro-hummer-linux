@@ -228,9 +228,9 @@ void sia91xx_interrupt(struct work_struct *work)
 int sia91xx_ext_reset(sipa_dev_t *si_pa)
 {
 	if (si_pa && gpio_is_valid(si_pa->rst_pin)) {
-		gpio_set_value_cansleep(si_pa->rst_pin, 1);
+		gpio_set_value(si_pa->rst_pin, 1);
 		usleep_range(5000, 6000);
-		gpio_set_value_cansleep(si_pa->rst_pin, 0);
+		gpio_set_value(si_pa->rst_pin, 0);
 		usleep_range(5000, 6000);
 	}
 
