@@ -37,7 +37,14 @@
 
 #define OV02B10_XCLK_FREQ			24000000
 #define OV02B10_LINK_FREQ			360000000LL
-#define OV02B10_PIXEL_RATE			288000000ULL
+/*
+ * Measured on the OnePlus Ace 5 Pro: frame time grows by 28.5 us per line of
+ * vertical blanking, so a 1708-pixel line takes about 28.5 us and the pixel
+ * clock is 60 MHz.  Reporting 288 MHz made userspace under-estimate exposure
+ * and blanking by nearly 5x: a 100 ms preview exposure became a 480 ms frame
+ * at 2 fps instead of 10 fps.
+ */
+#define OV02B10_PIXEL_RATE			60000000ULL
 
 #define OV02B10_WIDTH				1600
 #define OV02B10_HEIGHT				1200
