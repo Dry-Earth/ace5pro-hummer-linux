@@ -54,6 +54,15 @@ properties:
     description: Peak luminance in nits reported in the HDR static metadata.
     default: 2000
 
+  front-camera-cutout:
+    description:
+      Front camera cutout rectangle in panel pixels (x1, y1, x2, y2), as in
+      the stock ro.oplus.display.screenhole.positon property. Exposed to
+      userspace through the panel's front_camera_* sysfs attributes.
+    $ref: /schemas/types.yaml#/definitions/uint32-array
+    minItems: 4
+    maxItems: 4
+
   pinctrl-0: true
   pinctrl-1: true
   pinctrl-names:

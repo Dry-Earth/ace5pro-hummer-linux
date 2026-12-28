@@ -51,6 +51,8 @@ struct panel_hummer_aa590 {
 	bool hdr_enabled;
 	bool panel_on;
 	u32 hdr_peak_brightness;
+	/* Front camera cutout rectangle in panel pixels: x1, y1, x2, y2. */
+	u32 front_camera_cutout[4];
 };
 
 static inline
@@ -1982,10 +1984,73 @@ static ssize_t lhbm_code_store(struct device *dev,
 
 static DEVICE_ATTR_RW(lhbm_code);
 
+static ssize_t front_camera_cutout_show(struct device *dev,
+					struct device_attribute *attr,
+					char *buf)
+{
+	struct panel_hummer_aa590 *ctx = dev_get_drvdata(dev);
+
+	if (!ctx)
+		return -ENODEV;
+	return sysfs_emit(buf, "%u,%u:%u,%u\n",
+			  ctx->front_camera_cutout[0], ctx->front_camera_cutout[1],
+			  ctx->front_camera_cutout[2], ctx->front_camera_cutout[3]);
+}
+
+static DEVICE_ATTR_RO(front_camera_cutout);
+
+static ssize_t front_camera_x_show(struct device *dev,
+				   struct device_attribute *attr, char *buf)
+{
+	struct panel_hummer_aa590 *ctx = dev_get_drvdata(dev);
+
+	if (!ctx)
+		return -ENODEV;
+	return sysfs_emit(buf, "%u\n",
+			  (ctx->front_camera_cutout[0] +
+			   ctx->front_camera_cutout[2]) / 2);
+}
+
+static DEVICE_ATTR_RO(front_camera_x);
+
+static ssize_t front_camera_y_show(struct device *dev,
+				   struct device_attribute *attr, char *buf)
+{
+	struct panel_hummer_aa590 *ctx = dev_get_drvdata(dev);
+
+	if (!ctx)
+		return -ENODEV;
+	return sysfs_emit(buf, "%u\n",
+			  (ctx->front_camera_cutout[1] +
+			   ctx->front_camera_cutout[3]) / 2);
+}
+
+static DEVICE_ATTR_RO(front_camera_y);
+
+static ssize_t front_camera_radius_show(struct device *dev,
+					struct device_attribute *attr,
+					char *buf)
+{
+	struct panel_hummer_aa590 *ctx = dev_get_drvdata(dev);
+	u32 width, height;
+
+	if (!ctx)
+		return -ENODEV;
+	width = ctx->front_camera_cutout[2] - ctx->front_camera_cutout[0];
+	height = ctx->front_camera_cutout[3] - ctx->front_camera_cutout[1];
+	return sysfs_emit(buf, "%u\n", max(width, height) / 2);
+}
+
+static DEVICE_ATTR_RO(front_camera_radius);
+
 static struct attribute *panel_aa577_hbm_attrs[] = {
 	&dev_attr_hbm.attr,
 	&dev_attr_lhbm_alpha.attr,
 	&dev_attr_lhbm_code.attr,
+	&dev_attr_front_camera_cutout.attr,
+	&dev_attr_front_camera_x.attr,
+	&dev_attr_front_camera_y.attr,
+	&dev_attr_front_camera_radius.attr,
 	NULL,
 };
 
@@ -2032,6 +2097,15 @@ static int panel_hummer_aa590_probe(struct mipi_dsi_device *dsi)
 	if (ctx->hdr_enabled)
 		device_property_read_u32(dev, "hdr-peak-brightness",
 					 &ctx->hdr_peak_brightness);
+
+	/* Stock ro.oplus.display.screenhole.positon=596,40:668,112. */
+	ctx->front_camera_cutout[0] = 596;
+	ctx->front_camera_cutout[1] = 40;
+	ctx->front_camera_cutout[2] = 668;
+	ctx->front_camera_cutout[3] = 112;
+	if (device_property_read_u32_array(dev, "front-camera-cutout",
+					   ctx->front_camera_cutout, 4))
+		dev_dbg(dev, "no front-camera-cutout property; using stock AA590 geometry\n");
 
 	ret = devm_device_add_group(dev, &panel_aa577_hbm_group);
 	if (ret)
