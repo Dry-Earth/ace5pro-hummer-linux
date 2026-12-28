@@ -1468,6 +1468,7 @@ static int panel_hummer_aa590_get_modes(struct drm_panel *panel,
 		if (!mode)
 			return -ENOMEM;
 
+		drm_mode_set_name(mode);
 		drm_mode_probed_add(connector, mode);
 	}
 

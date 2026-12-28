@@ -44,6 +44,16 @@ properties:
 
   reset-gpios: true
 
+  hdr-enabled:
+    description:
+      Advertise the panel's HDR10 (ST 2084) sink metadata through the
+      synthesized EDID.
+    type: boolean
+
+  hdr-peak-brightness:
+    description: Peak luminance in nits reported in the HDR static metadata.
+    default: 2000
+
   pinctrl-0: true
   pinctrl-1: true
   pinctrl-names:

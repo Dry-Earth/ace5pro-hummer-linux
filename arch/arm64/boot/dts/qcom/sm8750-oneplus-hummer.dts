@@ -1730,6 +1730,10 @@
 		pinctrl-1 = <&sde_dsi_suspend>;
 		pinctrl-names = "default", "sleep";
 
+		/* Stock panel advertises HDR10 with 2000 nits peak and 200 nits FALL. */
+		hdr-enabled;
+		hdr-peak-brightness = <2000>;
+
 		port {
 			panel_in_0: endpoint {
 				remote-endpoint = <&mdss_dsi0_out>;
