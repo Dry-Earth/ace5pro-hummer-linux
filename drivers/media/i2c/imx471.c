@@ -62,6 +62,7 @@
 /* default link frequency and external clock */
 #define IMX471_LINK_FREQ_DEFAULT		200000000LL
 #define IMX471_LINK_FREQ_390M			390000000LL
+#define IMX471_LINK_FREQ_360M			360000000LL
 #define IMX471_EXT_CLK				19200000
 #define IMX471_EXT_CLK_24M			24000000
 
@@ -148,6 +149,8 @@ struct imx471 {
 	struct media_pad pad;
 
 	struct v4l2_ctrl_handler ctrl_handler;
+	struct v4l2_ctrl *link_freq;
+	struct v4l2_ctrl *pixel_rate;
 	struct v4l2_ctrl *vblank;
 	struct v4l2_ctrl *hblank;
 	struct v4l2_ctrl *vflip;
@@ -262,6 +265,72 @@ static const struct cci_reg_sequence mode_1928x1088_regs[] = {
 	{ CCI_REG8(0x5f0a), 0xb6 },
 };
 
+/*
+ * Stock 4608x3456 (16 MP) mode, from the hummer vendor sensor library
+ * (SID 0x35): full pixel array, no binning, 5120 byte lines, 3762 lines,
+ * 19.2 MHz external clock, 360 MHz D-PHY link frequency (~15 fps).
+ */
+static const struct cci_reg_sequence mode_4608x3456_regs[] = {
+	{ CCI_REG8(0x0112), 0x0a },
+	{ CCI_REG8(0x0113), 0x0a },
+	{ CCI_REG8(0x0114), 0x03 },
+	{ CCI_REG8(0x0202), 0x0e },
+	{ CCI_REG8(0x0203), 0xa0 },
+	{ CCI_REG8(0x0204), 0x00 },
+	{ CCI_REG8(0x0205), 0x00 },
+	{ CCI_REG8(0x020e), 0x01 },
+	{ CCI_REG8(0x020f), 0x00 },
+	{ CCI_REG8(0x0301), 0x06 },
+	{ CCI_REG8(0x0303), 0x02 },
+	{ CCI_REG8(0x0305), 0x03 },
+	{ CCI_REG8(0x0306), 0x01 },
+	{ CCI_REG8(0x0307), 0x0f },
+	{ CCI_REG8(0x030b), 0x01 },
+	{ CCI_REG8(0x030d), 0x0c },
+	{ CCI_REG8(0x030e), 0x03 },
+	{ CCI_REG8(0x030f), 0x5a },
+	{ CCI_REG8(0x0310), 0x01 },
+	{ CCI_REG8(0x0340), 0x0e },
+	{ CCI_REG8(0x0341), 0xb2 },
+	{ CCI_REG8(0x0342), 0x14 },
+	{ CCI_REG8(0x0343), 0x00 },
+	{ CCI_REG8(0x0344), 0x00 },
+	{ CCI_REG8(0x0345), 0x00 },
+	{ CCI_REG8(0x0346), 0x00 },
+	{ CCI_REG8(0x0347), 0x14 },
+	{ CCI_REG8(0x0348), 0x12 },
+	{ CCI_REG8(0x0349), 0x2f },
+	{ CCI_REG8(0x034a), 0x0d },
+	{ CCI_REG8(0x034b), 0x93 },
+	{ CCI_REG8(0x034c), 0x12 },
+	{ CCI_REG8(0x034d), 0x00 },
+	{ CCI_REG8(0x034e), 0x0d },
+	{ CCI_REG8(0x034f), 0x80 },
+	{ CCI_REG8(0x0381), 0x01 },
+	{ CCI_REG8(0x0383), 0x01 },
+	{ CCI_REG8(0x0385), 0x01 },
+	{ CCI_REG8(0x0387), 0x01 },
+	{ CCI_REG8(0x0408), 0x00 },
+	{ CCI_REG8(0x0409), 0x18 },
+	{ CCI_REG8(0x040a), 0x00 },
+	{ CCI_REG8(0x040b), 0x00 },
+	{ CCI_REG8(0x040c), 0x12 },
+	{ CCI_REG8(0x040d), 0x00 },
+	{ CCI_REG8(0x040e), 0x0d },
+	{ CCI_REG8(0x040f), 0x80 },
+	{ CCI_REG8(0x0900), 0x00 },
+	{ CCI_REG8(0x0901), 0x11 },
+	{ CCI_REG8(0x0902), 0x0a },
+	{ CCI_REG8(0x3f15), 0x00 },
+	{ CCI_REG8(0x3f4c), 0x01 },
+	{ CCI_REG8(0x3f4d), 0x01 },
+	{ CCI_REG8(0x3f78), 0x02 },
+	{ CCI_REG8(0x3f79), 0x0a },
+	{ CCI_REG8(0x3ffe), 0x00 },
+	{ CCI_REG8(0x3fff), 0x18 },
+	{ CCI_REG8(0x5f0a), 0xb2 },
+};
+
 static const struct cci_reg_sequence mode_2304x1728_24m_regs[] = {
 	{ IMX471_REG_EXCK_FREQ, 0x1800 },
 	{ CCI_REG8(0x3c7e), 0x02 },
@@ -316,6 +385,7 @@ static const char * const imx471_test_pattern_menu[] = {
 static const s64 link_freq_menu_items[] = {
 	IMX471_LINK_FREQ_DEFAULT,
 	IMX471_LINK_FREQ_390M,
+	IMX471_LINK_FREQ_360M,
 };
 
 /*
@@ -333,6 +403,23 @@ static const u32 imx471_hv_flips_bayer_order[] = {
 };
 
 static const struct imx471_mode imx471_modes[] = {
+	{
+		.width = 4608,
+		.height = 3456,
+		.fll_def = 3762,
+		.fll_min = 3762,
+		.llp = 5120,
+		.link_freq_index = 2,
+		.pixel_rate = 288000000ULL,
+		.crop = {
+			.left = IMX471_PIXEL_ARRAY_LEFT,
+			.top = IMX471_PIXEL_ARRAY_TOP,
+			.width = IMX471_PIXEL_ARRAY_WIDTH,
+			.height = IMX471_PIXEL_ARRAY_HEIGHT,
+		},
+		.default_mode_regs = mode_4608x3456_regs,
+		.default_mode_regs_length = ARRAY_SIZE(mode_4608x3456_regs),
+	},
 	{
 		.width = 1928,
 		.height = 1088,
@@ -525,6 +612,16 @@ static int imx471_set_pad_format(struct v4l2_subdev *sd,
 
 	if (media_entity_is_streaming(&sensor->sd.entity))
 		return -EBUSY;
+
+	ret = __v4l2_ctrl_s_ctrl(sensor->link_freq, mode->link_freq_index);
+	if (ret)
+		return ret;
+
+	ret = __v4l2_ctrl_modify_range(sensor->pixel_rate,
+				       mode->pixel_rate, mode->pixel_rate, 1,
+				       mode->pixel_rate);
+	if (ret)
+		return ret;
 
 	ret = __v4l2_ctrl_modify_range(sensor->vblank,
 				       mode->fll_min - mode->height,
@@ -764,7 +861,6 @@ static int imx471_init_controls(struct imx471 *sensor)
 	const struct imx471_mode *mode = &sensor->modes[0];
 	struct v4l2_fwnode_device_properties props;
 	struct v4l2_ctrl_handler *ctrl_hdlr;
-	struct v4l2_ctrl *link_freq;
 	s64 exposure_max, hblank;
 	u64 pixel_rate;
 	int ret;
@@ -780,18 +876,19 @@ static int imx471_init_controls(struct imx471 *sensor)
 
 	v4l2_ctrl_new_fwnode_properties(ctrl_hdlr, &imx471_ctrl_ops, &props);
 
-	link_freq = v4l2_ctrl_new_int_menu(ctrl_hdlr,
-					   &imx471_ctrl_ops,
-					   V4L2_CID_LINK_FREQ,
-					   ARRAY_SIZE(link_freq_menu_items) - 1,
-					   mode->link_freq_index,
-					   link_freq_menu_items);
+	sensor->link_freq = v4l2_ctrl_new_int_menu(ctrl_hdlr,
+						   &imx471_ctrl_ops,
+						   V4L2_CID_LINK_FREQ,
+						   ARRAY_SIZE(link_freq_menu_items) - 1,
+						   mode->link_freq_index,
+						   link_freq_menu_items);
 
 	pixel_rate = mode->pixel_rate;
 
-	v4l2_ctrl_new_std(ctrl_hdlr, &imx471_ctrl_ops,
-			  V4L2_CID_PIXEL_RATE, pixel_rate,
-			  pixel_rate, 1, pixel_rate);
+	sensor->pixel_rate = v4l2_ctrl_new_std(ctrl_hdlr,
+					       &imx471_ctrl_ops,
+					       V4L2_CID_PIXEL_RATE, pixel_rate,
+					       pixel_rate, 1, pixel_rate);
 
 	sensor->vblank = v4l2_ctrl_new_std(ctrl_hdlr,
 					   &imx471_ctrl_ops,
@@ -839,7 +936,8 @@ static int imx471_init_controls(struct imx471 *sensor)
 		goto error;
 	}
 
-	link_freq->flags |= V4L2_CTRL_FLAG_READ_ONLY;
+	sensor->link_freq->flags |= V4L2_CTRL_FLAG_READ_ONLY;
+	sensor->pixel_rate->flags |= V4L2_CTRL_FLAG_READ_ONLY;
 	sensor->hblank->flags |= V4L2_CTRL_FLAG_READ_ONLY;
 	sensor->hflip->flags |= V4L2_CTRL_FLAG_MODIFY_LAYOUT;
 	sensor->vflip->flags |= V4L2_CTRL_FLAG_MODIFY_LAYOUT;
