@@ -30,8 +30,7 @@
 #include "pm8550.dtsi"
 #include "pmih0108.dtsi"
 #include "pmk8550.dtsi"
-/* Stock hummer PMICs at SPMI SID 4 (PMD802x) and SID A (PMR735D). */
-#include "pmd8028.dtsi"
+/* Stock hummer PMR735D at SPMI SID A (temp alarm and GPIOs). */
 #include "pmr735d_a.dtsi"
 
 / {
