@@ -30,6 +30,9 @@
 #include "pm8550.dtsi"
 #include "pmih0108.dtsi"
 #include "pmk8550.dtsi"
+/* Stock hummer PMICs at SPMI SID 4 (PMD802x) and SID A (PMR735D). */
+#include "pmd8028.dtsi"
+#include "pmr735d_a.dtsi"
 
 / {
 	model = "OnePlus Ace 5 Pro";
