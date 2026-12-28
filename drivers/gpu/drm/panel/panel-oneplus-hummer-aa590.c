@@ -1561,8 +1561,14 @@ panel_hummer_aa590_create_backlight(struct mipi_dsi_device *dsi)
 	struct device *dev = &dsi->dev;
 	const struct backlight_properties props = {
 		.type = BACKLIGHT_RAW,
+		/* Stock oplus,dsi-brightness-default-level. */
 		.brightness = 1638,
-		.max_brightness = 4094,
+		/*
+		 * Stock normal slider maximum is 3515 (0x0dbb); the panel's raw
+		 * 4094 (0x0ffe) top range is only used by HBM commands, which
+		 * are driven separately through the hbm sysfs attribute.
+		 */
+		.max_brightness = 3515,
 	};
 
 	return devm_backlight_device_register(dev, dev_name(dev), dev, dsi,
