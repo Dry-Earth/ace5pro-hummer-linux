@@ -273,23 +273,23 @@ static int spss_start(struct rproc *rproc)
 		}
 	}
 
-	ret = spss_toggle_load_state(spss, true);
-	if (ret) {
-		dev_err(spss->dev, "failed to notify AOP: %d\n", ret);
-		goto out_sensors;
-	}
-
+	/*
+	 * Stock rproc calls .load (PAS init image, memory setup and segment
+	 * load) before .start, and only .start enables the AOP load-state
+	 * vote. Keep that order: authenticate the firmware before telling
+	 * AOP the SPSS image is loading.
+	 */
 	ret = qcom_mdt_pas_load(spss->pas_ctx, spss->firmware, rproc->firmware,
 				&spss->mem_reloc);
 	if (ret) {
 		dev_err(spss->dev, "failed to load SPSS firmware: %d\n", ret);
-		goto out_aop;
+		goto out_sensors;
 	}
 
 	spss->image_size = qcom_mdt_get_size(spss->firmware);
 	if (spss->image_size < 0) {
 		dev_err(spss->dev, "invalid SPSS firmware size: %zd\n",
-			spss->image_size);
+			 spss->image_size);
 		ret = spss->image_size;
 		goto out_aop;
 	}
@@ -298,6 +298,12 @@ static int spss_start(struct rproc *rproc)
 
 	/* Best effort: SPSS may still boot if the unused tail stays HLOS-owned. */
 	spss_assign_unused_memory(spss);
+
+	ret = spss_toggle_load_state(spss, true);
+	if (ret) {
+		dev_err(spss->dev, "failed to notify AOP: %d\n", ret);
+		goto out_aop;
+	}
 
 	ret = qcom_pas_prepare_and_auth_reset(spss->pas_ctx);
 	if (ret) {
