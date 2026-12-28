@@ -1631,8 +1631,13 @@ static int panel_hummer_aa590_hbm_set(
  * and keep the stock value whenever local HBM is off.
  */
 #define AA590_LHBM_ALPHA_DEFAULT	0x048a
-/* 37% of the factory alpha: enough local light for uff_jv without glare. */
-#define AA590_LHBM_ALPHA		0x01ae
+/*
+ * Factory local-HBM alpha. Fingerprint enrollment needs this full local
+ * brightness: at 37% (0x01ae) the JIIOV TA keeps returning acquisition kind
+ * 5101 and fprintd reports "finger not centered", even though verification
+ * can still work. Keep the stock value for both verify and enroll.
+ */
+#define AA590_LHBM_ALPHA		0x048a
 
 static int panel_hummer_aa590_lhbm_alpha(struct panel_hummer_aa590 *ctx,
 					 u16 alpha)
