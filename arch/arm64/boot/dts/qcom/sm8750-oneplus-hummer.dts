@@ -1277,7 +1277,7 @@
 
 /* Main: Sony IMX906 on CCI0 master 1 into CSIPHY5 (C-PHY, three trios). */
 &cci0_i2c1 {
-	clock-frequency = <1000000>;
+	clock-frequency = <400000>;
 
 	camera@1a {
 		compatible = "sony,imx906";
