@@ -30,6 +30,19 @@ int snd_soc_ret(const struct device *dev, int ret, const char *fmt, ...)
 	case -ENOTSUPP:
 	case -EOPNOTSUPP:
 		break;
+	case -EBUSY:
+		/*
+		 * Voice call backend PCMs are deliberately gated while no call
+		 * is pinned; user-space probes opening them are expected to see
+		 * -EBUSY.  Keep the diagnostic at debug level instead of
+		 * spamming the boot log.
+		 */
+		va_start(args, fmt);
+		vaf.fmt = fmt;
+		vaf.va = &args;
+		dev_dbg(dev, "ASoC busy (%d): %pV", ret, &vaf);
+		va_end(args);
+		break;
 	default:
 		va_start(args, fmt);
 		vaf.fmt = fmt;
