@@ -2228,3 +2228,12 @@ source "drivers/media/i2c/maxim-serdes/Kconfig"
 endmenu
 
 endif # VIDEO_DEV
+
+config VIDEO_DW9784
+	tristate "Dongwoon DW9784/DW9828 OIS controller"
+	depends on I2C
+	select V4L2_CCI_I2C
+	help
+	  Power, initialize and expose mode/status for the Dongwoon DW9784 /
+	  DW9828 optical image stabilisation controller used on the OnePlus
+	  Ace 5 Pro main camera.
