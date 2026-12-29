@@ -2544,12 +2544,33 @@
 
 		memory-region = <&spss_region_mem>;
 		qcom,spss-scsr-bits = <0x18 0x19>;
+		/* Stock spss_pas: spare memory handed to SPSS / crypto rotation. */
+		qcom,extra-size = <0x1000>;
 		qcom,qmp = <&aoss_qmp>;
 
 		sensors-supply = <&vreg_l2j_1p2>;
+		sensors-uV-uA = <1200000 100000>;
 
 		firmware-name = "qcom/sm8750/hummer/spss1p.mbn";
 		status = "okay";
+	};
+
+	/*
+	 * Stock puts a glink-edge under the SPSS remoteproc (remote pid 8,
+	 * IPCC client 16).  Mainline represents the firmware-booted SPSS edge
+	 * as a standalone qcom,glink-smem device.
+	 */
+	spss_glink: spss-glink {
+		compatible = "qcom,glink-smem";
+
+		interrupts-extended = <&ipcc IPCC_CLIENT_SPSS
+					     IPCC_MPROC_SIGNAL_GLINK_QMP
+					     IRQ_TYPE_EDGE_RISING>;
+		mboxes = <&ipcc IPCC_CLIENT_SPSS
+				IPCC_MPROC_SIGNAL_GLINK_QMP>;
+
+		label = "spss";
+		qcom,remote-pid = <8>;
 	};
 };
 

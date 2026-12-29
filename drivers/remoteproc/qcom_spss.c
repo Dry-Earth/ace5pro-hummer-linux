@@ -46,9 +46,9 @@
  * for the IOMMU-backed remoteprocs). Allow overriding it while bringing up
  * SPSS.
  */
-static bool use_tzmem = true;
+static bool use_tzmem;
 module_param(use_tzmem, bool, 0644);
-MODULE_PARM_DESC(use_tzmem, "use TZMem for the PAS metadata buffer (default: true)");
+MODULE_PARM_DESC(use_tzmem, "use TZMem for the PAS metadata buffer (default: false)");
 
 /* Indexes into qcom,spss-scsr-bits. */
 #define ERR_READY			0
@@ -87,6 +87,7 @@ struct qcom_spss {
 	void __iomem *err_status_spare;
 	void __iomem *rmb_gpm;
 	u32 bits[2];
+	u32 extra_size;
 };
 
 static void spss_read_debug_registers(struct qcom_spss *spss)
@@ -212,11 +213,12 @@ static int spss_assign_unused_memory(struct qcom_spss *spss)
 	void *rot;
 	int ret;
 
-	if (spss->image_size <= 0 || spss->image_size >= spss->mem_size)
+	if (spss->image_size <= 0 ||
+	    spss->image_size + spss->extra_size > spss->mem_size)
 		return 0;
 
-	rot = kmemdup(spss->mem_region + spss->mem_size - SPSS_ROT_DATA_SIZE,
-		      SPSS_ROT_DATA_SIZE, GFP_KERNEL);
+	rot = kmemdup(spss->mem_region + spss->mem_size - spss->extra_size,
+		      spss->extra_size, GFP_KERNEL);
 	if (!rot)
 		return -ENOMEM;
 
@@ -229,8 +231,8 @@ static int spss_assign_unused_memory(struct qcom_spss *spss)
 	ret = qcom_scm_assign_mem(spss->mem_phys + spss->image_size,
 				  spss->mem_size - spss->image_size,
 				  &src_vmid, newvm, ARRAY_SIZE(newvm));
-	memcpy(spss->mem_region + spss->mem_size - SPSS_ROT_DATA_SIZE,
-	       rot, SPSS_ROT_DATA_SIZE);
+	memcpy(spss->mem_region + spss->mem_size - spss->extra_size,
+	       rot, spss->extra_size);
 	kfree(rot);
 
 	if (ret)
@@ -513,6 +515,7 @@ static int qcom_spss_probe(struct platform_device *pdev)
 	struct qcom_spss *spss;
 	const char *fw_name = SPSS_DEFAULT_FW;
 	struct rproc *rproc;
+	u32 sensors_uv_ua[2] = { 0, 0 };
 	int ret;
 
 	if (!qcom_pas_is_available())
@@ -533,6 +536,7 @@ static int qcom_spss_probe(struct platform_device *pdev)
 	spss = rproc->priv;
 	spss->dev = &pdev->dev;
 	spss->rproc = rproc;
+	spss->extra_size = SPSS_ROT_DATA_SIZE;
 	platform_set_drvdata(pdev, spss);
 
 	rproc->auto_boot = true;
@@ -547,6 +551,17 @@ static int qcom_spss_probe(struct platform_device *pdev)
 	ret = spss_alloc_memory(spss);
 	if (ret)
 		goto free_rproc;
+
+	if (!of_property_read_u32(spss->dev->of_node, "qcom,extra-size",
+				  &spss->extra_size)) {
+		if (!spss->extra_size || spss->extra_size > spss->mem_size ||
+		    !IS_ALIGNED(spss->extra_size, SZ_4K)) {
+			dev_warn(spss->dev,
+				 "ignoring invalid qcom,extra-size %#x\n",
+				 spss->extra_size);
+			spss->extra_size = SPSS_ROT_DATA_SIZE;
+		}
+	}
 
 	spss->xo = devm_clk_get(spss->dev, "xo");
 	if (IS_ERR(spss->xo)) {
@@ -566,6 +581,27 @@ static int qcom_spss_probe(struct platform_device *pdev)
 				dev_err(spss->dev,
 					"failed to get sensors rail: %d\n", ret);
 			goto free_rproc;
+		}
+	}
+
+	if (spss->sensors &&
+	    !of_property_read_u32_array(spss->dev->of_node, "sensors-uV-uA",
+					sensors_uv_ua,
+					ARRAY_SIZE(sensors_uv_ua))) {
+		if (sensors_uv_ua[0]) {
+			ret = regulator_set_voltage(spss->sensors,
+						    sensors_uv_ua[0],
+						    sensors_uv_ua[0]);
+			if (ret)
+				dev_warn(spss->dev,
+					 "failed to set sensors voltage: %d\n",
+					 ret);
+		}
+		if (sensors_uv_ua[1]) {
+			ret = regulator_set_load(spss->sensors, sensors_uv_ua[1]);
+			if (ret)
+				dev_warn(spss->dev,
+					 "failed to set sensors load: %d\n", ret);
 		}
 	}
 
