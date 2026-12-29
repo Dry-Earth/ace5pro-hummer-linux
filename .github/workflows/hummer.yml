@@ -3,11 +3,12 @@
 # consumes: artifacts/{Image,hummer.dtb,kernel.config,System.map},
 # modules-root/lib/modules/<release>/, manifest.json, and tail.erofs (the
 # erofs tail image/boot-tail packs from the release and Dry-Earth/phonewave's
-# hummer branch devices/hummer/boot/tail, with the firmware the boot image
-# carries: GPU, Wi-Fi, Bluetooth, stock-firmware.conf). The private per-camera
-# calibrations and stock vendor firmware/TA files are checked out from
-# Dry-Earth/hummer-ace5pro-tuning with the HUMMER_TUNING_TOKEN secret and
-# injected into boot/tail/ before packing.
+# hummer branch devices/hummer/boot/tail: public device files only). Private
+# per-camera calibrations and stock vendor firmware/TA files are deliberately
+# NOT fetched here, so nothing private reaches public repositories or public
+# CI artifacts; the private hummer-ace5pro-tuning workflow
+# (hummer-private-kernel.yml) builds the kernel and packs those into its own
+# private release artifact.
 #
 # No boot image is made here: devices/boot/android-gki needs the phone's own
 # stock boot.img as the header/AVB template, which does not belong in a
