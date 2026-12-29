@@ -1626,14 +1626,8 @@
 		vdig-supply = <&vreg_l1m_1p056>;
 		vddl-supply = <&vreg_l5m_1p8>;
 
-		/*
-		 * Stock qcom,cam-sensor3: sensor-position-roll = 270, while the
-		 * rear sensors use 90.  The correction is therefore 90 degrees
-		 * counter-clockwise (the previous 270 left the front image 180
-		 * degrees out compared with stock).
-		 */
 		orientation = <0>;
-		rotation = <90>;
+		rotation = <270>;
 
 		pinctrl-0 = <&cam4_default>, <&cam_front_reset_default>;
 		pinctrl-names = "default";
