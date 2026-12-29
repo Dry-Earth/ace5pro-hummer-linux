@@ -1177,6 +1177,8 @@
 };
 
 &cci0 {
+	pinctrl-0 = <&cci0_0_default &cci0_1_default &cam_i3c_sel>;
+	pinctrl-1 = <&cci0_0_sleep &cci0_1_sleep &cam_i3c_sel>;
 	status = "okay";
 };
 
@@ -2336,6 +2338,19 @@
 };
 
 &tlmm {
+	/*
+	 * Stock cam_sensor_i3cSelect_active/suspend drives tlmm GPIO6 low
+	 * for both states (I2C mode for the camera bus).  Keep it explicitly
+	 * low so OIS/CCI0 never stays in the bootloader's I3C-select state.
+	 */
+	cam_i3c_sel: cam-i3c-sel-state {
+		pins = "gpio6";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-down;
+		output-low;
+	};
+
 	sia91xx_gpio_L: sia91xx-gpio-left-state {
 		pins = "gpio2";
 		function = "gpio";
