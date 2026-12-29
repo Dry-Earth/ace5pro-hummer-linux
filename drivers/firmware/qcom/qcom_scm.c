@@ -671,7 +671,14 @@ static int qcom_scm_pas_init_image(struct device *dev, u32 pas_id,
 	 * If we pass a buffer that is already part of an SHM Bridge to this
 	 * call, it will fail.
 	 */
-	mdata_buf = dma_alloc_coherent(dev, size, &mdata_phys, GFP_KERNEL);
+	/*
+	 * Use the SCM device like the vendor driver does: it carries the DMA
+	 * mask/coherent configuration that the PIL firmware expects. Metadata
+	 * release already frees through ops->dev (the SCM device), so this
+	 * also keeps allocation and release on the same device.
+	 */
+	mdata_buf = dma_alloc_coherent(__scm->dev, size, &mdata_phys,
+				       GFP_KERNEL);
 	if (!mdata_buf)
 		return -ENOMEM;
 
@@ -679,12 +686,17 @@ static int qcom_scm_pas_init_image(struct device *dev, u32 pas_id,
 
 	ret = __qcom_scm_pas_init_image(dev, pas_id, mdata_phys, &res);
 	if (ret < 0 || !ctx) {
-		dma_free_coherent(dev, size, mdata_buf, mdata_phys);
+		dma_free_coherent(__scm->dev, size, mdata_buf, mdata_phys);
 	} else if (ctx) {
 		ctx->ptr = mdata_buf;
 		ctx->phys = mdata_phys;
 		ctx->size = size;
 	}
+
+	if (ret < 0 || res.result[0])
+		dev_err(dev,
+			"PAS %u init image failed: ret %d result %lld size %zu phys %pa\n",
+			pas_id, ret, (long long)res.result[0], size, &mdata_phys);
 
 	return ret ? : res.result[0];
 }

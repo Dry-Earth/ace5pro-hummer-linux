@@ -285,8 +285,14 @@ void sipa_param_load_fw(struct device *dev, char *fwname)
 		&si_pa->fw_load_work, msecs_to_jiffies(0));
 #else
 	INIT_DELAYED_WORK(&si_pa->fw_load_work, sipa_fw_load_work_delay);
+	/*
+	 * Load immediately: the boot-time sound card probe can open the
+	 * speaker DAI before a 2 s delayed work gets a chance to run, which
+	 * used to fail with "firmware unload" and -SIPA_ERROR_SOFT_MUTE.
+	 * Retries of a failed request keep LOAD_INTERVAL_TIMES.
+	 */
 	queue_delayed_work(si_pa->sipa_wq,
-		&si_pa->fw_load_work, msecs_to_jiffies(LOAD_INTERVAL_TIMES));
+		&si_pa->fw_load_work, msecs_to_jiffies(0));
 #endif
 }
 
