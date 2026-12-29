@@ -1318,6 +1318,15 @@
 		};
 	};
 
+	/* OIS: Dongwoon DW9828/DW9784 at CCI0 master 1 slave 0x0e. */
+	ois@e {
+		compatible = "dongwoon,dw9784";
+		reg = <0x0e>;
+
+		vio-supply = <&vreg_l5m_1p8>;
+		vdd-supply = <&vreg_l7m_2p8>;
+	};
+
 	/* Autofocus: AK7316 (DW9827C-compatible), at CCI0 master 1 slave 0x18. */
 	cam_rear_vcm: actuator@c {
 		compatible = "asahi-kasei,ak7316";
@@ -2451,6 +2460,18 @@
 		compatible = "ir-spi-led";
 		reg = <0>;
 		spi-max-frequency = <5000000>;
+	};
+};
+
+/*
+ * ST54SPI secure element power/reset GPIO, as in stock DTBO fragment@92/93:
+ * gpio-power_nreset = <&tlmm 46 ...>; mainline gpiod binding needs the
+ * standard -gpios suffix.
+ */
+&soc {
+	st54spi_gpio {
+		compatible = "st,st54spi_gpio";
+		power_nreset-gpios = <&tlmm 46 GPIO_ACTIVE_HIGH>;
 	};
 };
 
