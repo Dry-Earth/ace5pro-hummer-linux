@@ -1293,6 +1293,8 @@
 		avdd-supply = <&vreg_l3m_2p8>;
 		avdd1p8-supply = <&vreg_l6m_1p8>;
 		dvdd-supply = <&vreg_l2m_1p104>;
+		/* Stock cam-sensor0 includes cam_vaf (L7M) in its power-up. */
+		vaf-supply = <&vreg_l7m_2p8>;
 
 		orientation = <1>;
 		rotation = <270>;

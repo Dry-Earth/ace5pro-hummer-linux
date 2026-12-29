@@ -88,6 +88,12 @@ static const char * const imx906_supply_names[] = {
 	"avdd",
 	"dvdd",
 	"avdd1p8",
+	/*
+	 * Stock cam-sensor0 enables cam_vaf (L7M, shared with the OIS and
+	 * VCM) as part of the sensor power-up, before releasing reset.  The
+	 * OIS chip needs this rail up before the shared reset is released.
+	 */
+	"vaf",
 };
 
 struct imx906_mode {
