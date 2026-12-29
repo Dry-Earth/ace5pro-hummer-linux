@@ -51,10 +51,14 @@ static void __scm_smc_do_quirk(const struct arm_smccc_args *smc,
 		arm_smccc_smc_quirk(a0, smc->args[1], smc->args[2],
 				    smc->args[3], smc->args[4], smc->args[5],
 				    quirk.state.a6, smc->args[7], res, &quirk);
-
-		if (res->a0 == QCOM_SCM_INTERRUPTED)
-			a0 = res->a0;
-
+		/*
+		 * An interrupted call must be retried with the same SMC
+		 * function ID; the returned a6 (saved by the QCOM_A6 quirk)
+		 * carries the continuation state.  Replacing a0 with
+		 * QCOM_SCM_INTERRUPTED (1) turned the retry into an unrelated
+		 * SMC call, which is why e.g. the SPSS PAS init failed with
+		 * -EINVAL after the first interrupted attempt.
+		 */
 	} while (res->a0 == QCOM_SCM_INTERRUPTED);
 }
 
