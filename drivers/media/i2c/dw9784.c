@@ -16,6 +16,7 @@
 #include <linux/mod_devicetable.h>
 #include <linux/module.h>
 #include <linux/pm.h>
+#include <linux/pm_runtime.h>
 #include <linux/regulator/consumer.h>
 #include <linux/sysfs.h>
 
@@ -288,9 +289,16 @@ static int dw9784_probe(struct i2c_client *client)
 	if (ret)
 		return dev_err_probe(dev, ret, "failed to get regulators\n");
 
+	pm_runtime_enable(dev);
+	ret = pm_runtime_resume_and_get(dev);
+	if (ret) {
+		pm_runtime_disable(dev);
+		return dev_err_probe(dev, ret, "failed to enable camera power domain\n");
+	}
+
 	ret = dw9784_power_on(d);
 	if (ret)
-		return dev_err_probe(dev, ret, "failed to power up\n");
+		goto err_rpm;
 
 	ret = dw9784_read_info(d);
 	if (ret)
@@ -310,6 +318,9 @@ static int dw9784_probe(struct i2c_client *client)
 
 err_off:
 	dw9784_power_off(d);
+err_rpm:
+	pm_runtime_put_sync(dev);
+	pm_runtime_disable(dev);
 	return dev_err_probe(dev, ret, "OIS init failed\n");
 }
 
@@ -318,6 +329,8 @@ static void dw9784_remove(struct i2c_client *client)
 	struct dw9784 *d = i2c_get_clientdata(client);
 
 	dw9784_power_off(d);
+	pm_runtime_put_sync(&client->dev);
+	pm_runtime_disable(&client->dev);
 }
 
 static const struct i2c_device_id dw9784_id[] = {

@@ -1323,6 +1323,7 @@
 		compatible = "dongwoon,dw9784";
 		reg = <0x0e>;
 
+		power-domains = <&camcc CAM_CC_TITAN_TOP_GDSC>;
 		vio-supply = <&vreg_l5m_1p8>;
 		vdd-supply = <&vreg_l7m_2p8>;
 	};
