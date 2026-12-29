@@ -22,6 +22,7 @@
 #include <linux/miscdevice.h>
 #include <linux/mutex.h>
 #include <linux/sysfs.h>
+#include <linux/workqueue.h>
 
 #include <video/mipi_display.h>
 
@@ -56,6 +57,12 @@ struct panel_hummer_aa590 {
 	/* Stock PWM mode 0 pulse state: L2 (3 pulse) or L3 (18 pulse). */
 	u8 pwm_state;
 	bool pwm_first;
+	/* Stock ESD status polling: DCS 0x0a must read 0x9c. */
+	struct delayed_work esd_work;
+	struct mutex dsi_lock;
+	u8 esd_last;
+	u8 esd_fail;
+	u32 esd_recoveries;
 };
 
 /* Stock oplus,pwm-switch-mode0-states-info = <2 1162 1>. */
@@ -1484,6 +1491,69 @@ static void panel_hummer_aa590_fixup_dsc(struct drm_dsc_config *dsc)
 
 static int panel_hummer_aa590_bl_update_status(struct backlight_device *bl);
 
+static void panel_hummer_aa590_esd_work(struct work_struct *work)
+{
+	struct panel_hummer_aa590 *ctx = container_of(work,
+		struct panel_hummer_aa590, esd_work.work);
+	struct drm_dsc_picture_parameter_set pps;
+	u8 val = 0;
+	bool recovered = false;
+	int ret;
+
+	if (!ctx->panel_on)
+		return;
+
+	mutex_lock(&ctx->dsi_lock);
+	if (!ctx->panel_on) {
+		mutex_unlock(&ctx->dsi_lock);
+		return;
+	}
+
+	ctx->dsi->mode_flags |= MIPI_DSI_MODE_LPM;
+	ret = mipi_dsi_dcs_read(ctx->dsi, 0x0a, &val, 1);
+
+	if (ret == 1 && val == 0x9c) {
+		ctx->esd_last = val;
+		ctx->esd_fail = 0;
+	} else {
+		ctx->esd_last = val;
+		ctx->esd_fail++;
+		dev_warn(&ctx->dsi->dev,
+			 "ESD check failed (%d): read 0x%02x (ret %d)\n",
+			 ctx->esd_fail, val, ret);
+		if (ctx->esd_fail >= 2) {
+			ctx->esd_fail = 0;
+			panel_hummer_aa590_reset(ctx);
+			ret = panel_hummer_aa590_on(ctx);
+			if (!ret) {
+				panel_hummer_aa590_fixup_dsc(&ctx->dsc);
+				drm_dsc_pps_payload_pack(&pps, &ctx->dsc);
+				ret = mipi_dsi_picture_parameter_set(ctx->dsi, &pps);
+				if (!ret)
+					ret = mipi_dsi_compression_mode(ctx->dsi, true);
+				if (!ret) {
+					msleep(28);
+					ctx->esd_recoveries++;
+					recovered = true;
+					dev_info(&ctx->dsi->dev,
+						 "ESD recovery complete (%u)\n",
+						 ctx->esd_recoveries);
+				}
+			}
+			if (ret)
+				dev_err(&ctx->dsi->dev, "ESD recovery failed: %d\n",
+					ret);
+		}
+	}
+	mutex_unlock(&ctx->dsi_lock);
+
+	if (recovered && ctx->panel.backlight)
+		panel_hummer_aa590_bl_update_status(ctx->panel.backlight);
+
+	if (ctx->panel_on)
+		schedule_delayed_work(&ctx->esd_work, msecs_to_jiffies(2000));
+}
+
 static int panel_hummer_aa590_prepare(struct drm_panel *panel)
 {
 	struct panel_hummer_aa590 *ctx = to_panel_hummer_aa590(panel);
@@ -1528,6 +1598,7 @@ static int panel_hummer_aa590_prepare(struct drm_panel *panel)
 	ctx->panel_on = true;
 	if (ctx->panel.backlight)
 		panel_hummer_aa590_bl_update_status(ctx->panel.backlight);
+	schedule_delayed_work(&ctx->esd_work, msecs_to_jiffies(2000));
 
 	return 0;
 }
@@ -1539,6 +1610,7 @@ static int panel_hummer_aa590_disable(struct drm_panel *panel)
 
 	/* Stop brightness writes before the panel leaves the active state. */
 	ctx->panel_on = false;
+	cancel_delayed_work_sync(&ctx->esd_work);
 	ret = panel_hummer_aa590_off(ctx);
 	if (ret < 0)
 		dev_err(&ctx->dsi->dev, "Failed to un-initialize panel: %d\n", ret);
@@ -1551,6 +1623,7 @@ static int panel_hummer_aa590_unprepare(struct drm_panel *panel)
 	struct panel_hummer_aa590 *ctx = to_panel_hummer_aa590(panel);
 
 	ctx->panel_on = false;
+	cancel_delayed_work_sync(&ctx->esd_work);
 	gpiod_set_value_cansleep(ctx->reset_gpio, 1);
 	regulator_bulk_disable(ARRAY_SIZE(ctx->supplies), ctx->supplies);
 
@@ -1680,6 +1753,11 @@ static int panel_hummer_aa590_bl_update_status(struct backlight_device *bl)
 	if (!ctx || !ctx->panel_on)
 		return 0;
 
+	mutex_lock(&ctx->dsi_lock);
+	if (!ctx->panel_on) {
+		mutex_unlock(&ctx->dsi_lock);
+		return 0;
+	}
 	refresh = panel_hummer_aa590_get_refresh(ctx);
 	want = (brightness && brightness <= AA590_PWM_THRESHOLD) ?
 	       AA590_PWM_L3 : AA590_PWM_L2;
@@ -1715,6 +1793,7 @@ static int panel_hummer_aa590_bl_update_status(struct backlight_device *bl)
 	mipi_dsi_dcs_write_var_seq_multi(&dsi_ctx, MIPI_DCS_SET_DISPLAY_BRIGHTNESS,
 					 brightness >> 8, brightness & 0xff);
 	dsi->mode_flags |= MIPI_DSI_MODE_LPM;
+	mutex_unlock(&ctx->dsi_lock);
 
 	return dsi_ctx.accum_err;
 }
@@ -2217,6 +2296,37 @@ static ssize_t front_camera_radius_show(struct device *dev,
 
 static DEVICE_ATTR_RO(front_camera_radius);
 
+static ssize_t esd_check_show(struct device *dev,
+			       struct device_attribute *attr, char *buf)
+{
+	struct panel_hummer_aa590 *ctx = dev_get_drvdata(dev);
+	u8 val = 0;
+	int ret;
+
+	if (!ctx || !ctx->panel_on)
+		return -ENODEV;
+	mutex_lock(&ctx->dsi_lock);
+	ctx->dsi->mode_flags |= MIPI_DSI_MODE_LPM;
+	ret = mipi_dsi_dcs_read(ctx->dsi, 0x0a, &val, 1);
+	mutex_unlock(&ctx->dsi_lock);
+	if (ret != 1)
+		return ret < 0 ? ret : -EIO;
+	ctx->esd_last = val;
+	return sysfs_emit(buf, "0x%02x\n", val);
+}
+static DEVICE_ATTR_RO(esd_check);
+
+static ssize_t esd_recoveries_show(struct device *dev,
+				   struct device_attribute *attr, char *buf)
+{
+	struct panel_hummer_aa590 *ctx = dev_get_drvdata(dev);
+
+	if (!ctx)
+		return -ENODEV;
+	return sysfs_emit(buf, "%u\n", ctx->esd_recoveries);
+}
+static DEVICE_ATTR_RO(esd_recoveries);
+
 static struct attribute *panel_aa577_hbm_attrs[] = {
 	&dev_attr_hbm.attr,
 	&dev_attr_lhbm_alpha.attr,
@@ -2225,6 +2335,8 @@ static struct attribute *panel_aa577_hbm_attrs[] = {
 	&dev_attr_front_camera_x.attr,
 	&dev_attr_front_camera_y.attr,
 	&dev_attr_front_camera_radius.attr,
+	&dev_attr_esd_check.attr,
+	&dev_attr_esd_recoveries.attr,
 	NULL,
 };
 
@@ -2263,6 +2375,8 @@ static int panel_hummer_aa590_probe(struct mipi_dsi_device *dsi)
 
 	ctx->dsi = dsi;
 	mipi_dsi_set_drvdata(dsi, ctx);
+	mutex_init(&ctx->dsi_lock);
+	INIT_DELAYED_WORK(&ctx->esd_work, panel_hummer_aa590_esd_work);
 
 	ctx->lhbm_alpha = AA590_LHBM_ALPHA;
 	ctx->lhbm_code = 0x03;
@@ -2335,6 +2449,10 @@ static void panel_hummer_aa590_remove(struct mipi_dsi_device *dsi)
 	struct panel_hummer_aa590 *ctx = mipi_dsi_get_drvdata(dsi);
 	int ret;
 
+	if (ctx) {
+		ctx->panel_on = false;
+		cancel_delayed_work_sync(&ctx->esd_work);
+	}
 	ret = mipi_dsi_detach(dsi);
 	if (ret < 0)
 		dev_err(&dsi->dev, "Failed to detach from DSI host: %d\n", ret);
